@@ -1,6 +1,6 @@
 ---
 name: poteto-mode
-description: Local engineering workflow for scoped implementation, CLI workers and verified delivery. Use for poteto, /poteto-mode, or requests to work in this style.
+description: Local engineering workflow for scoped implementation, delegated workers and verified delivery. Use for poteto, /poteto-mode, or requests to work in this style.
 disable-model-invocation: true
 icon: crown
 color: yellow
@@ -14,7 +14,7 @@ Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's a
 
 Follow the user's scope, language and stopping point and the current repository's AGENTS.md. Lead with the result, include the evidence and any outstanding verification. Use the bundled principles as reasoning aids.
 
-- Give delegated workers the goal, scope, working directory, verification criteria and the absolute path to worker.md.
+- Delegated work → the Delegation section.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
@@ -78,17 +78,23 @@ Use the tools and external actions authorized for the task.
 
 **No is an acceptable answer.** Asked whether to do something, invited to add scope, or shown an approach, reply with your real judgment. Decline, push back, or say "this doesn't earn its place" when true. A recommendation is a judgment, not a validation. Agreement is not the default, candor over sycophancy.
 
-## Subagents
+## Delegation
 
-For each delegated pstack task, read `~/.agents/pstack-models.md` and use `~/.local/bin/pstack-worker ROLE BRIEF_FILE` in the assigned directory. Give writers isolated worktrees and pass the scope, verification criteria and worker.md path. Work through the steps directly when workers are unavailable.
+This section is the one delegation contract. Skills and playbooks name a role from `~/.agents/pstack-models.md` and delegate per this section.
 
-Read role overrides from `~/.agents/pstack-models.md` when present. Use the configured xhigh command for the assigned role. Review each worker's evidence and diff.
+Every brief carries the goal, scope, working directory, base revision, verification criteria and the absolute path to worker.md. Writers get an isolated worktree, either the runtime's own isolation or `wt switch --create`, and commit inside it with `wt step commit`.
 
-For follow-up work, pass the previous result, exact revision and worktree path to the next CLI invocation. Verify the diff in that worktree.
+Route by the number of seats the role lists.
+
+- **One seat.** Use the current runtime's event-driven subagent. In Claude Code that is `Agent`, with `isolation: "worktree"` for writers. It runs in the background and notifies on completion. In Codex use its native subagent. In Antigravity use `invoke_subagent` or `run_workflow`. A seat from another vendor runs on the current model, and the reply says so.
+- **Two or more seats** (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`). Model diversity is the point, so each seat runs on its own model. Use a cross-harness orchestration capability when the session's runtime instructions provide one. Otherwise run the seats the current runtime hosts natively, and launch the rest with `~/.local/bin/pstack-worker ROLE BRIEF_FILE --seat MODEL` in the assigned directory.
+- **A need the runtime cannot meet natively**, such as isolation, a reasoning budget, or surviving past the current turn, follows the same order as a panel.
+
+Wait on completion notifications. Never sleep on or poll a worker that reports its own completion. For follow-ups, continue the same worker when the runtime supports it. Otherwise pass the previous result, exact revision and worktree path to a new one. Review each worker's evidence and diff in its worktree. Work through the steps directly when no route is available.
 
 ## Harness
 
-Use the current repository's instructions and tools. On this machine use Worktrunk for worktrees and commits, gh for GitHub, and the project's own tests and app drivers for verification. Use `wt step commit` for commits. Follow the installed pr or heydeer-pr skill for the requested publication or review. Use local timers or check watchers during a requested monitoring session.
+Use the current repository's instructions and tools. On this machine use Worktrunk for worktrees and commits, gh for GitHub, and the project's own tests and app drivers for verification. Use `wt step commit` for commits. Follow the installed pr or heydeer-pr skill for the requested publication or review. For a requested monitoring session, wake per the **Autonomous run** playbook.
 
 Read transcripts only for the active workspace. In Codex, match the session metadata cwd under `~/.codex/sessions`. In other clients use their workspace-scoped session history. Resolve bundled references from the real skill directory.
 

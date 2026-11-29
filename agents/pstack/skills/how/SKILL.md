@@ -12,7 +12,7 @@ If the scope is ambiguous, state your interpretation and explore. The user can r
 
 ## 1. Explain
 
-Run `~/.local/bin/pstack-worker "judgment and prose" "$brief"` from the workspace. Give it the user's question and this brief:
+Delegate to the `judgment and prose` role per the Delegation section of the **poteto-mode** skill, working in the workspace. Give it the user's question and this brief:
 
 > You are writing an architectural explanation for a senior engineer. Explore the codebase and write an explanation that a senior engineer unfamiliar with this area could read and walk away with a solid mental model. They should understand the architecture well enough to start working in it confidently. Inspect the codebase without changing files.
 

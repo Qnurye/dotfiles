@@ -10,7 +10,7 @@ Answer questions from the editable skills under `~/dotfiles/agents/pstack/skills
 
 ## Get set up
 
-Home Manager links the skills from dotfiles. Start a task with `/poteto-mode`. Worker roles and CLI commands live in `~/.agents/pstack-models.md`. To inspect a pending upstream update, run `~/dotfiles/agents/pstack/check-upstream.sh`.
+Home Manager links the skills from dotfiles. Start a task with `/poteto-mode`. Delegation follows the Delegation section of poteto-mode. Worker roles, their seats and the fallback CLI commands live in `~/.agents/pstack-models.md`. To inspect a pending upstream update, run `~/dotfiles/agents/pstack/check-upstream.sh`.
 
 ## Pick a skill
 
