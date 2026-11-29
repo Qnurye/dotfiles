@@ -19,6 +19,10 @@ in
       force = true;
     }) names
   ) manifest.skillRoots);
+  home.activation.pstackState = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run mkdir -p ${lib.escapeShellArg "${config.home.homeDirectory}/.local/state/pstack"}
+  '';
+
   launchd.agents.pstack-upstream = lib.mkIf pkgs.stdenv.isDarwin {
     enable = true;
     config = {
@@ -27,6 +31,8 @@ in
       RunAtLoad = true;
       StartInterval = 86400;
       ProcessType = "Background";
+      StandardOutPath = "${config.home.homeDirectory}/.local/state/pstack/upstream.log";
+      StandardErrorPath = "${config.home.homeDirectory}/.local/state/pstack/upstream.log";
     };
   };
 }

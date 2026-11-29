@@ -159,7 +159,7 @@
   "editorMode": "normal",
   "verbose": false,
   "switchModelsOnFlag": false,
-  "teammateMode": "tmux",
+  "teammateMode": "auto",
   "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,

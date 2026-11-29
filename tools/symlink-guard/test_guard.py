@@ -236,6 +236,28 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.home / ".codex/skills/synced").exists())
         self.assertFalse((self.shared / ".system").exists())
 
+    def test_retired_links_are_archived_only_when_they_point_at_the_repository(self):
+        source = self.repo / "agents/pstack/models.md"
+        source.parent.mkdir(parents=True)
+        source.write_text("models")
+        rules = self.home / ".claude/rules"
+        rules.mkdir(parents=True)
+        (rules / "pstack-models.md").symlink_to(source)
+        (rules / "custom.md").symlink_to(source)
+        self.setup.retire_links()
+        self.setup.retire_links()
+        self.assertFalse(os.path.lexists(rules / "pstack-models.md"))
+        self.assertTrue((rules / "custom.md").is_symlink())
+        self.assertTrue((self.setup.archive / ".claude/rules/pstack-models.md").is_symlink())
+        self.assertEqual(source.read_text(), "models")
+
+    def test_retired_link_path_holding_user_content_is_kept(self):
+        rules = self.home / ".claude/rules"
+        rules.mkdir(parents=True)
+        (rules / "pstack-models.md").write_text("mine")
+        self.setup.retire_links()
+        self.assertEqual((rules / "pstack-models.md").read_text(), "mine")
+
     def test_cleanup_removes_only_retired_integrations_and_plugins(self):
         original = {"mcpServers": {"codegraph": {}, "context7": {}, "keep": {}},
                     "projects": {str(self.repo): {"disabledMcpServers": ["context7", "keep"]}},

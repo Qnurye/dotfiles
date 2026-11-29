@@ -1,8 +1,8 @@
-# Local pstack workers
+# pstack roles and fallback commands
 
-For delegated pstack tasks, run `~/.local/bin/pstack-worker ROLE BRIEF_FILE` from the assigned working directory. Use `--list ROLE` to list a panel and `--seat MODEL` to launch each selected seat. Give each concurrent writer its own Worktrunk worktree. Keep the exit status, output and tested head. Select one cross-judge from the pool, preferably different from the lead.
+`roles` lists each role's seats. The Delegation section of poteto-mode routes a one-seat role to the runtime's native subagent and a role with two or more seats as a cross-model panel.
 
-The commands below set the xhigh budget and invocation permissions per worker process.
+`commands` serves only the `~/.local/bin/pstack-worker ROLE BRIEF_FILE [--seat MODEL]` fallback. Each entry sets the xhigh budget and invocation permissions for one worker process. `--list ROLE` prints a role's seats.
 
 ```json
 {

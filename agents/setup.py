@@ -20,6 +20,9 @@ CODEX_MARKETS = {"openai-bundled", "openai-primary-runtime", "openai-curated-rem
 RETIRED = {"codegraph", "context7"}
 
 
+RETIRED_LINKS = {".claude/rules/pstack-models.md": "agents/pstack/models.md"}
+
+
 def guard_module(repo):
     spec = importlib.util.spec_from_file_location("link_guard", repo / "tools/symlink-guard/guard.py")
     module = importlib.util.module_from_spec(spec)
@@ -134,6 +137,12 @@ class Setup:
                 for entry in root.iterdir():
                     if entry.is_symlink() and not entry.exists():
                         self.archive_path(entry)
+
+    def retire_links(self):
+        for relative, source in RETIRED_LINKS.items():
+            path = self.home / relative
+            if path.is_symlink() and path.resolve() == (self.repo / source).resolve():
+                self.archive_path(path)
 
     @staticmethod
     def copy_missing(source, destination):
@@ -388,6 +397,7 @@ def main():
     from native import apply_preferences
     apply_preferences(setup.repo, setup.home)
     setup.migrate_skills()
+    setup.retire_links()
     setup.prepare_codex_hooks()
     if not args.prepare_links_only:
         setup.uninstall_codegraph()
