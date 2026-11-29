@@ -1,0 +1,36 @@
+# Lody overlay for pstack
+
+profile-version: 2026-11-30
+
+This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers for panels and for needs the native runtime cannot meet. Where it speaks, it overrides the `pstack-worker` fallback.
+
+## Routing
+
+| Work | Route |
+| --- | --- |
+| Light read-only subtask | The current harness's native subagent, as poteto-mode Delegation says. |
+| Isolated writer, long task, or a worker you will follow up | `lody_session_create` with `workContext: {kind: "local", projectId, worktree: true}` and `useCurrentSessionAsParent: false`. Follow up with `lody_session_chat` on the same session. |
+| Panel: `arena runners`, `arena cross-judge pool`, `interrogate reviewers` | One `lody_session_create` call with `items`, one item per seat, each carrying its seat's run settings from the table below. Writers get `worktree: true`. Keep each item prompt short and point it at a brief file. |
+| `swarm workers` fan-out | `lody_session_create` with `items` and shared `defaults`. |
+| Long non-agent command that must outlive the turn | `lody_automation` `run`. A condition to watch uses `register`. |
+
+Never launch `claude -p`, `codex exec` or `agy -p` through Bash, never write a polling loop, and never poll `lody_operation`. Results arrive as a new turn.
+
+Resolve `projectId` with `lody_session_create_options`. Read `lody_help` for a command before its first use in the session. Put the absolute path of poteto-mode's worker.md in every worker prompt. Worker sessions do not get a Role, so their run settings stay pinned.
+
+## Seats
+
+Machine `heavybowl-ii`, `machineId` `7c938962-6ce5-4a24-a6a9-113d013ee7bf`.
+
+| models.md seat | Harness | `agentConfigId` | `modelId` | Budget |
+| --- | --- | --- | --- | --- |
+| `claude-opus-5-5` | Claude Code | `cafe0ac5-b586-4c38-b8f5-f506d663178b` | `opus` | `reasoningEffort: "xhigh"` |
+| `gpt-6.2-sol` | Codex | `baa57e8b-34d1-4366-b1ce-4093f1fb7ecd` | `gpt-6.2-sol` | `reasoningEffort: "xhigh"` |
+| `gemini-4-neon-xhigh` | Antigravity | `92bf2cae-6d08-4724-baa3-2b456b800770` | `gemini-4-neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
+| `grok-4.7` (extra panel seat) | Grok | `41f45ea1-c532-4eba-9214-091e0dc63d8c` | `grok-4.7` | `reasoningEffort: "xhigh"` |
+
+When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, drop that seat, proceed with N-1, and name the dropout.
+
+## Agent Roles
+
+The `pstack-lead` Roles for Claude Code, Codex and Antigravity open a lead session that reads this file first. Roles cannot pin a model or budget, so use them for leads only.
