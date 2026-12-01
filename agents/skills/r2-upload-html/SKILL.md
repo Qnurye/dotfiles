@@ -33,7 +33,7 @@ done
 printf 'missing: %s\n' "${missing[*]:-none}"
 ```
 
-**If `missing` is non-empty (or the env file does not exist):** stop the upload flow and call `AskUserQuestion` to collect the missing values from the user. Use the table above as context in the question. After collecting answers, write them with secure perms:
+**If `missing` is non-empty (or the env file does not exist):** stop the upload flow and ask the user for the missing values with the harness's question tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex, `ask_question` in Antigravity), or in plain text when the session has none. Use the table above as context in the question. After collecting answers, write them with secure perms:
 
 ```bash
 mkdir -p ~/.config/r2-upload && chmod 700 ~/.config/r2-upload

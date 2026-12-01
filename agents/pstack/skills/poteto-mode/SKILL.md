@@ -84,9 +84,11 @@ This section is the one delegation contract. Skills and playbooks name a role fr
 
 Every brief carries the goal, scope, working directory, base revision, verification criteria and the absolute path to worker.md. Writers get an isolated worktree, either the runtime's own isolation or `wt switch --create`, and commit inside it with `wt step commit`.
 
+Tool names in pstack are base names. A harness may namespace a tool, as with an MCP prefix, or defer it behind a tool search. Match a tool by its base name, and load a deferred tool before you decide it is missing.
+
 Route by the number of seats the role lists.
 
-- **One seat.** Use the current runtime's event-driven subagent. In Claude Code that is `Agent`, with `isolation: "worktree"` for writers. It runs in the background and notifies on completion. In Codex use its native subagent. In Antigravity use `invoke_subagent` or `run_workflow`. A seat from another vendor runs on the current model, and the reply says so.
+- **One seat.** Use the current runtime's event-driven subagent. In Claude Code that is `Agent`, with `isolation: "worktree"` for writers. It runs in the background and notifies on completion. In Codex use `spawn_agent`. In Antigravity use `invoke_subagent` or `run_workflow`. A seat from another vendor runs on the current model, and the reply says so.
 - **Two or more seats** (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`). Model diversity is the point, so each seat runs on its own model. Use a cross-harness orchestration capability when the session's runtime instructions provide one. Otherwise run the seats the current runtime hosts natively, and launch the rest with `~/.local/bin/pstack-worker ROLE BRIEF_FILE --seat MODEL` in the assigned directory.
 - **A need the runtime cannot meet natively**, such as isolation, a reasoning budget, or surviving past the current turn, follows the same order as a panel.
 

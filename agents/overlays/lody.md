@@ -1,12 +1,20 @@
 # Lody overlay for pstack
 
-profile-version: 2026-12-01.3
+profile-version: 2026-12-01.4
 
 This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers for panels and for needs the native runtime cannot meet. Where it speaks, it overrides the `pstack-worker` fallback.
 
 ## Availability
 
-Apply this overlay only when the session's tool list includes the Lody tools (`lody_session_create`, `lody_session_chat`, `lody_automation`), under any prefix the harness adds. When they are absent, say so in one line and follow the Delegation section of poteto-mode as written, including the `pstack-worker` fallback. Never stop a task because the overlay cannot apply.
+Tool names below are base names. Each harness exposes them under its own prefix:
+
+| Harness | Name form | Note |
+| --- | --- | --- |
+| Claude Code | `mcp__lody__lody_session_create` | Deferred. Load the schemas with `ToolSearch` before calling. |
+| Codex | `mcp__lody__lody_session_create` | |
+| Antigravity | `mcp_lody_lody_session_create` | |
+
+Apply this overlay when the session's tool list includes `lody_session_create`, `lody_session_chat` and `lody_automation` under any prefix, loaded or deferred. When they are absent, say so in one line and follow the Delegation section of poteto-mode as written, including the `pstack-worker` fallback. Never stop a task because the overlay cannot apply.
 
 ## Routing
 
