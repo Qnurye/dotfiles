@@ -22,13 +22,32 @@ LABEL = "es.qnury.dotfiles-link-guard"
 LOG = logging.getLogger(LABEL)
 
 
+PSTACK_SKILLS = "agents/pstack/skills"
+SKILL_SOURCES = ("agents/skills", PSTACK_SKILLS)
+
+
+def manifest(repo):
+    return json.loads((repo / "tools/symlink-guard/links.json").read_text())
+
+
+def pstack_skills(repo):
+    root = repo / PSTACK_SKILLS
+    return sorted(path.name for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
+
+
 def link_map(repo):
-    manifest = json.loads((repo / "tools/symlink-guard/links.json").read_text())
-    links = dict(manifest["links"])
-    for root in manifest["skillRoots"]:
-        for name in manifest["skills"]:
+    data = manifest(repo)
+    links = dict(data["links"])
+    for root in data["skillRoots"]:
+        for name in pstack_skills(repo):
+            links[f"{root}/{name}"] = f"{PSTACK_SKILLS}/{name}"
+        for name in data["skills"]:
             links[f"{root}/{name}"] = f"agents/skills/{name}"
     return links
+
+
+def link_revision(repo):
+    return fingerprint(repo / "tools/symlink-guard/links.json"), tuple(pstack_skills(repo))
 
 
 def fingerprint(path):
@@ -80,6 +99,7 @@ class Guard:
         self.state = state
         self.settle = settle
         self.links = link_map(self.repo) if links is None else links
+        self.skill_roots = manifest(self.repo)["skillRoots"] if links is None else []
         self.pending = {}
         self.failed = {}
 
@@ -169,6 +189,20 @@ class Guard:
         LOG.info("Restored %s -> %s%s", destination, source,
                  f"; imported replacement, backup: {incoming}" if incoming else "")
         return True
+
+    def prune(self):
+        sources = [self.repo / source for source in SKILL_SOURCES]
+        for root in self.skill_roots:
+            directory = self.home / root
+            if not directory.is_dir():
+                continue
+            for entry in directory.iterdir():
+                if not entry.is_symlink() or entry.exists():
+                    continue
+                target = Path(os.path.realpath(entry))
+                if any(target.is_relative_to(source) for source in sources):
+                    entry.unlink()
+                    LOG.info("Removed %s; its skill no longer exists", entry)
 
     def scan(self, now=None):
         now = time.monotonic() if now is None else now
@@ -260,6 +294,7 @@ def main():
             return 1
         guard = Guard(repo, home, state, args.settle)
         if args.action == "repair":
+            guard.prune()
             guard.scan()
             time.sleep(args.settle)
             return int(guard.scan() != 0 or bool(guard.pending))
@@ -272,15 +307,17 @@ def main():
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         LOG.info("Watching %d links in %s", len(guard.links), home)
-        manifest = repo / "tools/symlink-guard/links.json"
-        revision = fingerprint(manifest)
+        revision = link_revision(repo)
+        guard.prune()
         while running:
-            current = fingerprint(manifest)
+            current = link_revision(repo)
             if current != revision:
                 try:
                     guard.links = link_map(repo)
+                    guard.skill_roots = manifest(repo)["skillRoots"]
                     guard.pending.clear()
                     guard.failed.clear()
+                    guard.prune()
                     revision = current
                 except (OSError, ValueError) as error:
                     LOG.error("Cannot reload managed links: %s", error)

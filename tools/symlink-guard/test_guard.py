@@ -205,6 +205,43 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0)
 
 
+    def test_watch_links_new_pstack_skills_and_prunes_removed_ones(self):
+        manifest = self.repo / "tools/symlink-guard/links.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"links": {}, "skills": [], "skillRoots": [".claude/skills"]}))
+        skills = self.repo / "agents/pstack/skills"
+        (skills / "kept").mkdir(parents=True)
+        (skills / "kept/SKILL.md").write_text("kept")
+        roots = self.home / ".claude/skills"
+        roots.mkdir(parents=True)
+        (roots / "stale").symlink_to(skills / "stale")
+        (roots / "foreign").symlink_to(self.home / "elsewhere")
+        process = subprocess.Popen([sys.executable, str(HERE / "guard.py"), "watch",
+                                    "--repo", str(self.repo), "--home", str(self.home),
+                                    "--settle", "0.05", "--interval", "0.02"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def wait_for(condition):
+            deadline = time.monotonic() + 5
+            while not condition() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return condition()
+
+        try:
+            self.assertTrue(wait_for(lambda: (roots / "kept/SKILL.md").exists()))
+            self.assertFalse(os.path.lexists(roots / "stale"))
+            (skills / "fresh").mkdir()
+            (skills / "fresh/SKILL.md").write_text("fresh")
+            self.assertTrue(wait_for(lambda: (roots / "fresh/SKILL.md").exists()))
+            shutil.rmtree(skills / "kept")
+            self.assertTrue(wait_for(lambda: not os.path.lexists(roots / "kept")))
+            self.assertTrue((roots / "foreign").is_symlink())
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
+        self.assertEqual(process.returncode, 0)
+
+
 class SetupTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

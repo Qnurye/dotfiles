@@ -90,8 +90,10 @@ that use the shared project convention.
 Custom and pstack skills are linked individually under `~/.agents/skills`,
 `~/.claude/skills`, `~/.gemini/skills` and `~/.gemini/config/skills`.
 Edit pstack directly in `agents/pstack/skills/<name>/` or open a skill in
-`agent-config`. Existing skill edits take effect through the links. Home Manager
-discovers new skill directories at the next rebuild.
+`agent-config`. Existing skill edits take effect through the links. The link
+guard links a new pstack skill directory and removes the link of a deleted one
+within seconds, so skill changes and upstream syncs need no rebuild. Home
+Manager adopts the same links at the next rebuild.
 
 The macOS user agent runs `agents/pstack/sync-upstream.py --notify` at login
 and every 24 hours. It three-way merges `backnotprop/pstack` into the localized
