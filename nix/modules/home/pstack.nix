@@ -27,7 +27,15 @@ in
     enable = true;
     config = {
       Label = "es.qnury.pstack-upstream";
-      ProgramArguments = [ "/bin/sh" "${local}/check-upstream.sh" "--notify" ];
+      ProgramArguments = [ "${pkgs.python3}/bin/python3" "${local}/sync-upstream.py" "--notify" ];
+      EnvironmentVariables.PATH = lib.concatStringsSep ":" [
+        "${config.home.homeDirectory}/.local/bin"
+        "/etc/profiles/per-user/${config.home.username}/bin"
+        "/run/current-system/sw/bin"
+        "/opt/homebrew/bin"
+        "/usr/bin"
+        "/bin"
+      ];
       RunAtLoad = true;
       StartInterval = 86400;
       ProcessType = "Background";

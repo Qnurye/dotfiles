@@ -93,12 +93,15 @@ Edit pstack directly in `agents/pstack/skills/<name>/` or open a skill in
 `agent-config`. Existing skill edits take effect through the links. Home Manager
 discovers new skill directories at the next rebuild.
 
-The macOS user agent checks `backnotprop/pstack` at login and every 24 hours.
-It sends one notification per new upstream head. Run
-`~/dotfiles/agents/pstack/check-upstream.sh` to print the pending comparison.
-Review that diff, port the changes you want, and record the full reviewed
-commit in `agents/pstack/upstream-rev`, including when you skip an update.
-Local customizations stay in dotfiles across `nix-up` runs.
+The macOS user agent runs `agents/pstack/sync-upstream.py --notify` at login
+and every 24 hours. It three-way merges `backnotprop/pstack` into the localized
+copy, using `agents/pstack/upstream-rev` as the base. A clean merge is committed
+and fast-forwarded into `main`. A merge with conflicts, broken local
+invariants, Cursor-only wording, direct worker launches, dependency changes,
+missing executables or new skills stays in `.worktrees/pstack-upstream-sync`
+for review, and later runs wait until that worktree is gone. Reports land in
+`~/.local/state/pstack/`. Use `--check` to print the pending comparison and
+`--dry-run` to preview a merge.
 
 The last root is shared by Antigravity App and CLI. Claude keeps its synced
 skills and Codex keeps its system skills in client-owned directories.

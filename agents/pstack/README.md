@@ -6,7 +6,7 @@
 - **模型与任务**　[models.md](models.md) 保存角色的 seat 列表和回退用的 CLI 命令，只链接到 `~/.agents/pstack-models.md`，按需读取，不进入任何客户端的常驻规则。
 - **代码与交付**　当前仓库的 AGENTS.md 决定项目约定。写手使用运行时自带的隔离 worktree 或 Worktrunk worktree，提交一律用 `wt step commit`。请求开 GitHub PR 时走本机 pr 技能，请求 HeyDeer 评审或交付时走 heydeer-pr。每个 PR 的 owner 遵守指定的停止点。
 - **记录与恢复**　长任务的 decisions.tsv 保存在本机 pstack 状态目录。恢复时用记录中的工作目录、提交和验证结果定位进度。
-- **上游更新**　[check-upstream.sh](check-upstream.sh) 比较远端 HEAD 和 [已审版本](upstream-rev)，launchd 每日运行，日志在 `~/.local/state/pstack/upstream.log`。选取需要的改动后再记录新的已审版本。
+- **上游更新**　[sync-upstream.py](sync-upstream.py) 由 launchd 每日运行，以 [已合版本](upstream-rev) 为基线做三方合并。干净的合并自动提交并快进到 main。遇到冲突、本地不变量被破坏、Cursor 专用写法、直接启动 worker CLI、依赖变化、本机缺少的可执行文件或新增 skill 时，结果留在 `.worktrees/pstack-upstream-sync` 等人工处理，之后的运行会等这个 worktree 移除。报告和日志在 `~/.local/state/pstack/`。
 
 ## 本地偏离
 
