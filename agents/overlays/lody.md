@@ -1,8 +1,12 @@
 # Lody overlay for pstack
 
-profile-version: 2026-12-01.2
+profile-version: 2026-12-01.3
 
 This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers for panels and for needs the native runtime cannot meet. Where it speaks, it overrides the `pstack-worker` fallback.
+
+## Availability
+
+Apply this overlay only when the session's tool list includes the Lody tools (`lody_session_create`, `lody_session_chat`, `lody_automation`), under any prefix the harness adds. When they are absent, say so in one line and follow the Delegation section of poteto-mode as written, including the `pstack-worker` fallback. Never stop a task because the overlay cannot apply.
 
 ## Routing
 
@@ -14,7 +18,7 @@ This file applies only inside a Lody session. Nothing links it into a client dir
 | `swarm workers` fan-out | `lody_session_create` with `items` and shared `defaults`. |
 | Long non-agent command that must outlive the turn | `lody_automation` `run`. A condition to watch uses `register`. |
 
-Never launch `claude -p`, `codex exec` or `agy -p` through Bash, never write a polling loop, and never poll `lody_operation`. Results arrive as a new turn.
+While the overlay applies, never launch `claude -p`, `codex exec`, `agy -p` or `grok -p` through Bash, never write a polling loop, and never poll `lody_operation`. Results arrive as a new turn.
 
 Resolve `projectId` with `lody_session_create_options`. Read `lody_help` for a command before its first use in the session. Put the absolute path of poteto-mode's worker.md in every worker prompt. Worker sessions do not get a Role, so their run settings stay pinned.
 
