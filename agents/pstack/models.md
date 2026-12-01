@@ -28,17 +28,20 @@
     "arena runners": [
       "claude-opus-5-5",
       "gpt-6.2-sol",
-      "gemini-4-neon-xhigh"
+      "gemini-4-neon-xhigh",
+      "grok-4.7"
     ],
     "arena cross-judge pool": [
       "gpt-6.2-sol",
       "gemini-4-neon-xhigh",
-      "claude-opus-5-5"
+      "claude-opus-5-5",
+      "grok-4.7"
     ],
     "interrogate reviewers": [
       "claude-opus-5-5",
       "gpt-6.2-sol",
-      "gemini-4-neon-xhigh"
+      "gemini-4-neon-xhigh",
+      "grok-4.7"
     ]
   },
   "commands": {
@@ -67,6 +70,16 @@
       "--model",
       "gemini-4-neon-xhigh",
       "--dangerously-skip-permissions",
+      "-p",
+      "{brief}"
+    ],
+    "grok-4.7": [
+      "grok",
+      "-m",
+      "grok-4.7",
+      "--reasoning-effort",
+      "xhigh",
+      "--always-approve",
       "-p",
       "{brief}"
     ]
