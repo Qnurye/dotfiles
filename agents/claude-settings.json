@@ -1,10 +1,158 @@
 {
-  "env": {
-    "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING": "1",
-    "MAX_THINKING_TOKENS": "128000"
+  "agentPushNotifEnabled" : true,
+  "alwaysThinkingEnabled" : true,
+  "askUserQuestionTimeout" : "5m",
+  "editorMode" : "normal",
+  "effortLevel" : "high",
+  "enabledPlugins" : {
+    "cc-plugin-agents-md@builtin" : false,
+    "cc-plugin-plugin-authoring@builtin" : false,
+    "cc-plugin-privacy@builtin" : false,
+    "cc-plugin-sec-default@builtin" : false,
+    "cc-plugin-telemetry@builtin" : false,
+    "cc-plugin-you-should-know@builtin" : false,
+    "vercel@claude-plugins-official" : true,
+    "worktrunk@worktrunk" : true
   },
-  "permissions": {
-    "allow": [
+  "env" : {
+    "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING" : "1",
+    "MAX_THINKING_TOKENS" : "128000"
+  },
+  "extraKnownMarketplaces" : {
+    "cloudflare" : {
+      "source" : {
+        "repo" : "cloudflare\/skills",
+        "source" : "github"
+      }
+    },
+    "worktrunk" : {
+      "source" : {
+        "repo" : "max-sixty\/worktrunk",
+        "source" : "github"
+      }
+    }
+  },
+  "hooks" : {
+    "PermissionRequest" : [
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' awaiting \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/clean-comments.py\" post",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^(Edit|Write)$"
+      },
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' processing \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/clean-comments.py\" pre",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^(Edit|Write)$"
+      },
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' processing \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "SessionStart" : [
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' idle \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "Stop" : [
+      {
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/grok\/otty-hook.sh' idle",
+            "type" : "command"
+          }
+        ]
+      },
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' idle \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "StopFailure" : [
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' error \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit" : [
+      {
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/grok\/otty-hook.sh' processing",
+            "type" : "command"
+          }
+        ]
+      },
+      {
+        "_otty" : true,
+        "hooks" : [
+          {
+            "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' processing \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ]
+  },
+  "model" : "opus",
+  "modelSettings" : {
+    "claude-opus-5-5" : {
+      "effortLevel" : "xhigh"
+    }
+  },
+  "permissions" : {
+    "allow" : [
       "Bash",
       "WebFetch",
       "WebSearch",
@@ -12,156 +160,29 @@
       "Read",
       "Edit"
     ],
-    "deny": [],
-    "ask": [],
-    "defaultMode": "bypassPermissions"
-  },
-  "model": "opus",
-  "hooks": {
-    "PermissionRequest": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' awaiting \"$PPID\" ctx"
-          }
-        ]
-      }
+    "ask" : [
+
     ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' processing \"$PPID\""
-          }
-        ]
-      },
-      {
-        "matcher": "^(Edit|Write)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$HOME/dotfiles/agents/hooks/clean-comments.py\" post"
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' processing \"$PPID\""
-          }
-        ]
-      },
-      {
-        "matcher": "^(Edit|Write)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$HOME/dotfiles/agents/hooks/clean-comments.py\" pre"
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' idle \"$PPID\""
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' idle \"$PPID\""
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/grok/otty-hook.sh' idle"
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/claude/otty-hook.sh' processing \"$PPID\""
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "OTTY_CLI='/Applications/Otty.app/Contents/MacOS/otty-cli' '/Applications/Otty.app/Contents/Resources/agent-integration/grok/otty-hook.sh' processing"
-          }
-        ]
-      }
+    "defaultMode" : "bypassPermissions",
+    "deny" : [
+
     ]
   },
-  "worktree": {
-    "baseRef": "fresh"
+  "remoteControlAtStartup" : true,
+  "skipAutoPermissionPrompt" : true,
+  "skipDangerousModePermissionPrompt" : true,
+  "statusLine" : {
+    "command" : "wt list statusline --format=claude-code",
+    "type" : "command"
   },
-  "statusLine": {
-    "type": "command",
-    "command": "wt list statusline --format=claude-code"
-  },
-  "enabledPlugins": {
-    "vercel@claude-plugins-official": true,
-    "worktrunk@worktrunk": true,
-    "cc-plugin-privacy@builtin": false,
-    "cc-plugin-plugin-authoring@builtin": false,
-    "cc-plugin-sec-default@builtin": false,
-    "cc-plugin-telemetry@builtin": false,
-    "cc-plugin-you-should-know@builtin": false,
-    "cc-plugin-agents-md@builtin": false
-  },
-  "extraKnownMarketplaces": {
-    "cloudflare": {
-      "source": {
-        "source": "github",
-        "repo": "cloudflare/skills"
-      }
-    },
-    "worktrunk": {
-      "source": {
-        "source": "github",
-        "repo": "max-sixty/worktrunk"
-      }
-    }
-  },
-  "syntaxHighlightingDisabled": false,
-  "alwaysThinkingEnabled": true,
-  "effortLevel": "high",
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "xhigh"
-    }
-  },
-  "askUserQuestionTimeout": "5m",
-  "tui": "fullscreen",
-  "skipDangerousModePermissionPrompt": true,
-  "theme": "auto",
-  "editorMode": "normal",
-  "verbose": false,
-  "switchModelsOnFlag": false,
-  "teammateMode": "auto",
-  "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true,
-  "voiceEnabled": true
+  "switchModelsOnFlag" : false,
+  "syntaxHighlightingDisabled" : false,
+  "teammateMode" : "auto",
+  "theme" : "auto",
+  "tui" : "fullscreen",
+  "verbose" : false,
+  "voiceEnabled" : true,
+  "worktree" : {
+    "baseRef" : "fresh"
+  }
 }
