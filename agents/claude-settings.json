@@ -93,6 +93,15 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/session-overlay.py\" claude",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ]
       }
     ],
     "Stop" : [

@@ -23,6 +23,9 @@ RETIRED = {"codegraph", "context7"}
 RETIRED_LINKS = {".claude/rules/pstack-models.md": "agents/pstack/models.md"}
 
 
+OVERLAY_HOOK = "/agents/hooks/session-overlay.py"
+
+
 def guard_module(repo):
     spec = importlib.util.spec_from_file_location("link_guard", repo / "tools/symlink-guard/guard.py")
     module = importlib.util.module_from_spec(spec)
@@ -185,6 +188,32 @@ class Setup:
             else:
                 del data["hooks"][event]
 
+    @staticmethod
+    def reconcile_overlay_hook(data, source):
+        def managed(hook):
+            return OVERLAY_HOOK in hook.get("command", "")
+
+        wanted = next((group for group in source.get("hooks", {}).get("SessionStart", [])
+                       if any(managed(hook) for hook in group.get("hooks", []))), None)
+        handler = wanted and next(hook for hook in wanted["hooks"] if managed(hook))
+        groups, placed = [], False
+        for group in data.get("hooks", {}).get("SessionStart", []):
+            hooks = []
+            for hook in group.get("hooks", []):
+                if not managed(hook):
+                    hooks.append(hook)
+                elif handler and not placed:
+                    hooks.append(handler)
+                    placed = True
+            if hooks:
+                groups.append({**group, "hooks": hooks})
+        if handler and not placed:
+            groups.append({**wanted, "hooks": [handler]})
+        if groups:
+            data.setdefault("hooks", {})["SessionStart"] = groups
+        else:
+            data.get("hooks", {}).pop("SessionStart", None)
+
     def clean_integrations(self):
         path = self.home / ".claude.json"
         projects = list(self.projects)
@@ -215,6 +244,7 @@ class Setup:
         self.remove_retired_hooks(data, lambda cmd: cmd.endswith("/block-destructive-git.sh")
                                   or cmd.rstrip("'\"").endswith("/codex-plain-hook")
                                   or cmd == "codex-plain-hook")
+        self.reconcile_overlay_hook(data, json.loads(source.read_text()))
         self.backup(native)
         content = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
         self.guard.atomic_write(source, content, source.stat().st_mode & 0o777)

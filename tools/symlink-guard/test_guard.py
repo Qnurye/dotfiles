@@ -345,6 +345,78 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(data["hooks"], {"Stop": [{"hooks": [{"command": "custom-notify"}]}]})
         self.assertEqual(native.read_bytes(), source.read_bytes())
 
+    def write_codex_hooks(self, source_data, native_data):
+        source = self.repo / "agents/codex-hooks.json"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(json.dumps(source_data))
+        native = self.home / ".codex/hooks.json"
+        native.parent.mkdir(exist_ok=True)
+        native.write_text(json.dumps(native_data))
+        return source, native
+
+    def repo_codex_hooks(self):
+        data = json.loads((HERE.parents[1] / "agents/codex-hooks.json").read_text())
+        otty, overlay = data["hooks"]["SessionStart"]
+        self.assertTrue(otty["_otty"])
+        self.assertIn("/agents/hooks/session-overlay.py", overlay["hooks"][0]["command"])
+        return data, otty, overlay
+
+    def test_stale_codex_hooks_gain_overlay_handler_after_otty(self):
+        data, otty, overlay = self.repo_codex_hooks()
+        custom = {"hooks": [{"command": "custom-notify"}]}
+        stale = json.loads(json.dumps(data))
+        stale["hooks"]["SessionStart"] = [otty]
+        stale["hooks"]["Stop"].append(custom)
+        source, native = self.write_codex_hooks(data, stale)
+        self.setup.prepare_codex_hooks()
+        result = json.loads(native.read_text())
+        self.assertEqual(result["hooks"]["SessionStart"], [otty, overlay])
+        self.assertEqual(result["hooks"]["Stop"][-1], custom)
+        self.assertEqual(native.read_bytes(), source.read_bytes())
+        self.setup.prepare_codex_hooks()
+        self.assertEqual(json.loads(native.read_text()), result)
+
+    def test_repeated_codex_migration_keeps_overlay_position_once(self):
+        data, otty, overlay = self.repo_codex_hooks()
+        handler = overlay["hooks"][0]
+        outdated = {"type": "command", "command": handler["command"]}
+        stale = json.loads(json.dumps(data))
+        stale["hooks"]["SessionStart"] = [
+            otty,
+            {"hooks": [{"command": "custom-start"}, outdated]},
+            {"hooks": [handler]},
+            {"matcher": "startup", "hooks": [outdated, {"command": "custom-startup"}]},
+        ]
+        source, native = self.write_codex_hooks(data, stale)
+        for _ in range(3):
+            self.setup.prepare_codex_hooks()
+            self.assertEqual(json.loads(native.read_text())["hooks"]["SessionStart"], [
+                otty,
+                {"hooks": [{"command": "custom-start"}, handler]},
+                {"matcher": "startup", "hooks": [{"command": "custom-startup"}]},
+            ])
+            self.assertEqual(native.read_bytes(), source.read_bytes())
+
+    def test_codex_overlay_handler_is_removed_when_source_rolls_back(self):
+        data, otty, overlay = self.repo_codex_hooks()
+        rolled_back = json.loads(json.dumps(data))
+        rolled_back["hooks"]["SessionStart"] = [otty]
+        custom = {"hooks": [{"command": "custom-start"}, overlay["hooks"][0]]}
+        source, native = self.write_codex_hooks(rolled_back, {"hooks": {
+            "SessionStart": [otty, overlay, custom],
+            "Stop": [{"hooks": [{"command": "custom-notify"}]}],
+        }})
+        self.setup.prepare_codex_hooks()
+        self.setup.prepare_codex_hooks()
+        self.assertEqual(json.loads(native.read_text())["hooks"], {
+            "SessionStart": [otty, {"hooks": [{"command": "custom-start"}]}],
+            "Stop": [{"hooks": [{"command": "custom-notify"}]}],
+        })
+        self.assertEqual(native.read_bytes(), source.read_bytes())
+        source, native = self.write_codex_hooks({"hooks": {}}, {"hooks": {"SessionStart": [overlay]}})
+        self.setup.prepare_codex_hooks()
+        self.assertEqual(json.loads(native.read_text()), {"hooks": {}})
+
     def test_codex_plugin_policy_preserves_settings_and_is_repeatable(self):
         root = self.home / ".codex"
         cached = root / "plugins/cache/third-party/unwanted"

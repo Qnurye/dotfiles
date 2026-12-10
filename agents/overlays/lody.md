@@ -1,6 +1,6 @@
 # Lody overlay for pstack
 
-profile-version: 2026-12-01.6
+profile-version: 2026-12-10.1
 
 This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers. Inside Lody it widens that section: writers, long tasks and workers you will follow up also run as Lody sessions, so their progress shows in the sidebar and survives model switches and quota limits. Only light read-only subtasks stay on the native subagent. Where this file speaks, it overrides both the native one-seat route and the `pstack-worker` fallback.
 
@@ -43,6 +43,6 @@ Machine `heavybowl-ii`, `machineId` `7c938962-6ce5-4a24-a6a9-113d013ee7bf`.
 
 When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, drop that seat, proceed with N-1, and name the dropout.
 
-## Agent Roles
+## Loading
 
-The `pstack-lead` Roles for Claude Code, Codex and Antigravity open a lead session that reads this file first. Roles cannot pin a model or budget, so use them for leads only.
+`agents/hooks/session-overlay.py` injects this file at `SessionStart` into every top-level Lody session a person opens in Claude Code, Codex or Antigravity, with no Agent Role required. A session qualifies when `LODY_SESSION_ID` is set and neither `LODY_PARENT_SESSION_ID` nor `LODY_OPENED_BY_SESSION_ID` is. Delegated workers, panel seats and child sessions never receive this file and follow poteto-mode's worker.md.

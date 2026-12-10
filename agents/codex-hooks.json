@@ -40,6 +40,15 @@
             "type": "command"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/session-overlay.py\" codex",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [

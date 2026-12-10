@@ -314,7 +314,7 @@ window.mountConfig = function mountConfig(doc, root, onChange) {
       const addForm = make("div", "", "add-hook");
       let eventName = agy ? "PreInvocation" : "PreToolUse";
       const options = agy
-        ? ["PreInvocation", "PreToolUse", "PostToolUse", "Stop"]
+        ? ["PreInvocation", "PreToolUse", "PostToolUse", "SessionStart", "Stop"]
         : [
             "PreToolUse",
             "PostToolUse",

@@ -42,5 +42,14 @@
         "command": "python3 \"$HOME/dotfiles/agents/hooks/clean-comments.py\" notify"
       }
     ]
+  },
+  "session-overlay": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/dotfiles/agents/hooks/session-overlay.py\" antigravity",
+        "timeout": 5
+      }
+    ]
   }
 }

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from catalog import Catalog, MANIFEST, PROMPT
+from catalog import Catalog, HOOK_FILES, MANIFEST, PROMPT, pretty
 from gitops import changes, commit, run
 from native import preferences
 
@@ -95,6 +95,57 @@ class EditorTest(unittest.TestCase):
         self.assertTrue((self.repo / "agents/agents/reviewer.md").exists())
         self.assertTrue((self.home / ".codex/agents/reviewer.toml").is_file())
         self.assertTrue((self.home / ".gemini/config/agents/reviewer.md").is_file())
+
+    def test_session_start_hooks_survive_native_and_shared_edits(self):
+        def session_start():
+            claude, codex, agy = (
+                json.loads((self.repo / rel).read_text()) for rel in HOOK_FILES.values()
+            )
+            return [
+                claude["hooks"]["SessionStart"],
+                codex["hooks"]["SessionStart"],
+                agy["session-overlay"],
+            ]
+
+        command = 'python3 "$HOME/dotfiles/agents/hooks/session-overlay.py" '
+        expected = session_start()
+        for harness, groups in zip(["claude", "codex"], expected):
+            self.assertTrue(groups[0]["_otty"])
+            self.assertEqual(
+                groups[1],
+                {
+                    "hooks": [
+                        {"type": "command", "command": command + harness, "timeout": 5}
+                    ]
+                },
+            )
+        self.assertEqual(
+            expected[2],
+            {
+                "SessionStart": [
+                    {"type": "command", "command": command + "antigravity", "timeout": 5}
+                ]
+            },
+        )
+        for rel in HOOK_FILES.values():
+            doc = self.cat.read(rel)
+            self.cat.save(rel, doc["version"], pretty(json.loads(doc["text"])))
+        self.assertEqual(session_start(), expected)
+        hook = self.cat.create("Universal", "Hooks", "notify")
+        self.cat.save(
+            hook["id"],
+            hook["version"],
+            json.dumps({"event": "UserPromptSubmit", "command": "echo ok"}),
+        )
+        hook = self.cat.read(hook["id"])
+        self.cat.save(
+            hook["id"],
+            hook["version"],
+            json.dumps({"event": "Stop", "command": "echo done"}),
+        )
+        self.assertEqual(session_start(), expected)
+        agy = json.loads((self.repo / HOOK_FILES["Antigravity"]).read_text())
+        self.assertEqual(agy["agent-config-notify"]["Stop"][0]["command"], "echo done")
 
     @patch("catalog.plugins", return_value=[])
     def test_plugin_panel_changes_only_selected_client(self, _plugins):
