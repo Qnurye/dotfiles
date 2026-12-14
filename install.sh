@@ -220,8 +220,11 @@ else
     for arg in "$@"; do
         case "$arg" in
             check)
-                python3 "$DOTFILES_DIR/tools/symlink-guard/guard.py" repair
-                exit $?
+                launchctl bootout --wait "gui/$(id -u)/es.qnury.dotfiles-link-guard" 2>/dev/null || true
+                status=0
+                python3 "$DOTFILES_DIR/tools/symlink-guard/guard.py" repair || status=$?
+                python3 "$DOTFILES_DIR/tools/symlink-guard/guard.py" install
+                exit $status
                 ;;
             fish|git|tmux|zed|ghostty|lazygit|worktrunk|agents|system|homebrew|nix)
                 "install_$arg"
