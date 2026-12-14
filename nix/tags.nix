@@ -80,7 +80,7 @@
       zsh-autosuggestions zsh-syntax-highlighting
     ];
     casks = [];
-    brews = [ "displayplacer" "gogcli" ];
+    brews = [ "displayplacer" ];
     deps = [];
   };
 
@@ -113,7 +113,7 @@
   "dev/python" = {
     packages = with pkgs; [ python3 poetry ];
     casks = [];
-    brews = [ "uv" "ruff" "python@3.12" "python@3.9" ];
+    brews = [ "uv" "ruff" "python@3.12" ];
     deps = [ "dev/base" ];
   };
 
@@ -208,7 +208,7 @@
 
   "apps/social" = {
     packages = [];
-    casks = [ "wechat" "feishu" "lark" ];
+    casks = [ "wechat" ];
     deps = [];
   };
 

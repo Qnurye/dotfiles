@@ -30,6 +30,7 @@ function brew --description 'Brew wrapper: aria2 pre-fetch + quarantine removal'
                 end
 
                 # Detect bottle platform prefix once
+                set -l brew_ua 'Homebrew/4.0 (Macintosh; Intel Mac OS X) curl/8.7.1'
                 set -l plat_filter '^(ventura|sonoma|sequoia|tahoe|monterey)'
                 if test (uname -m) = arm64
                     set plat_filter '^arm64_'
@@ -87,7 +88,7 @@ function brew --description 'Brew wrapper: aria2 pre-fetch + quarantine removal'
                     # Mirrors can lag behind upstream — verify the bottle
                     # exists before handing it to aria2, otherwise skip
                     # quietly and let brew fetch it (with its ghcr fallback)
-                    if not curl -sfIL -o /dev/null --max-time 10 $url
+                    if not curl -sfIL -o /dev/null --max-time 10 -A $brew_ua $url
                         echo "⏭ $pkg not on mirror yet — leaving it to brew"
                         continue
                     end
@@ -107,7 +108,7 @@ function brew --description 'Brew wrapper: aria2 pre-fetch + quarantine removal'
                         --console-log-level=warn \
                         --summary-interval=0 \
                         --download-result=hide \
-                        --user-agent='Homebrew/4.0 (Macintosh; Intel Mac OS X) curl/8.7.1' \
+                        --user-agent=$brew_ua \
                         --dir=(dirname $cache_path) \
                         --out=(basename $cache_path) \
                         $url
