@@ -1,0 +1,5 @@
+{
+  "models.default_reasoning_effort": "low",
+  "ui.yolo": false,
+  "cli.auto_update": true
+}

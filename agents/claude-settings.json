@@ -25,6 +25,12 @@
         "source" : "github"
       }
     },
+    "obsidian-skills" : {
+      "source" : {
+        "repo" : "kepano\/obsidian-skills",
+        "source" : "github"
+      }
+    },
     "worktrunk" : {
       "source" : {
         "repo" : "max-sixty\/worktrunk",

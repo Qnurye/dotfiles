@@ -2,13 +2,14 @@ import json
 import os
 import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from catalog import Catalog, HOOK_FILES, MANIFEST, PROMPT, pretty
 from gitops import changes, commit, run
-from native import preferences
+from native import preferences, update_native
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -181,6 +182,48 @@ class EditorTest(unittest.TestCase):
         self.cat.save(item["id"], item["version"], '{"model":"new"}')
         self.assertEqual(preferences(self.home, "Codex"), {"model": "new"})
         self.assertIn('key = "local-only"', native.read_text())
+
+    def test_nested_and_boolean_preferences(self):
+        native = self.home / ".grok/config.toml"
+        native.parent.mkdir()
+        native.write_text(
+            '[marketplace]\nofficial = true\n\n[[marketplace.sources]]\nname = "x"\n\n'
+            '[ui]\ntheme = "dark"\nyolo = true\n'
+        )
+        self.assertEqual(preferences(self.home, "Grok"), {"ui.yolo": True})
+        (self.repo / "agents/preferences/grok.json").unlink(missing_ok=True)
+        item = self.cat.read("agents/preferences/grok.json")
+        self.assertEqual(item["fields"]["ui.yolo"], "boolean")
+        self.assertEqual(item["fields"]["models.default"], "string")
+        values = {"models.default": "m", "ui.yolo": False, "cli.auto_update": True}
+        self.cat.save(item["id"], item["version"], json.dumps(values))
+        self.assertEqual(preferences(self.home, "Grok"), values)
+        saved = tomllib.loads(native.read_text())
+        self.assertEqual(saved["ui"], {"theme": "dark", "yolo": False})
+        self.assertEqual(saved["marketplace"], {"official": True, "sources": [{"name": "x"}]})
+        with self.assertRaises(ValueError):
+            update_native(self.home, "Grok", {"ui.yolo": "false"})
+        with self.assertRaises(ValueError):
+            update_native(self.home, "Grok", {"ui.theme": "light"})
+
+    def test_codex_root_and_feature_preferences(self):
+        native = self.home / ".codex/config.toml"
+        native.parent.mkdir()
+        native.write_text('model = "old"\n\n[features]\nhooks = true\n\n[tui]\ntheme = "x"\n')
+        values = {
+            "model": "m",
+            "approval_policy": "never",
+            "features.memories": True,
+            "features.chronicle": True,
+        }
+        path, text = update_native(self.home, "Codex", values)
+        saved = tomllib.loads(text)
+        self.assertEqual(saved["features"], {"hooks": True, "memories": True, "chronicle": True})
+        self.assertEqual(saved["tui"], {"theme": "x"})
+        self.assertEqual((saved["model"], saved["approval_policy"]), ("m", "never"))
+        path.write_text(text)
+        self.assertEqual(preferences(self.home, "Codex"), values)
+        self.assertEqual(update_native(self.home, "Codex", values)[1], text)
 
     @unittest.skipUnless(shutil.which("wt"), "Worktrunk required")
     def test_worktrunk_preserves_separate_index(self):

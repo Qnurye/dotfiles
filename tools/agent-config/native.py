@@ -10,63 +10,112 @@ import tomllib
 PREFERENCES = {
     "Codex": (
         ".codex/config.toml",
-        "",
-        ("model", "model_reasoning_effort", "personality", "service_tier"),
+        {
+            "model": str,
+            "model_reasoning_effort": str,
+            "personality": str,
+            "service_tier": str,
+            "approval_policy": str,
+            "features.memories": bool,
+            "features.chronicle": bool,
+        },
     ),
-    "Grok": (".grok/config.toml", "models", ("default", "default_reasoning_effort")),
+    "Grok": (
+        ".grok/config.toml",
+        {
+            "models.default": str,
+            "models.default_reasoning_effort": str,
+            "ui.yolo": bool,
+            "cli.auto_update": bool,
+        },
+    ),
 }
+
+HEADER = re.compile(r"(?m)^[ \t]*(\[\[?)[ \t]*([^\[\]\n]+?)[ \t]*\]\]?[ \t]*(?:#[^\n]*)?$")
+
+
+def split(key):
+    table, _, name = key.rpartition(".")
+    return table, name
+
+
+def descend(tree, table, create=False):
+    for part in filter(None, table.split(".")):
+        tree = tree.setdefault(part, {}) if create else tree.get(part)
+        if not isinstance(tree, dict):
+            return None
+    return tree
+
+
+def section(text, table):
+    headers = list(HEADER.finditer(text))
+    if not table:
+        return 0, headers[0].start() if headers else len(text)
+    for i, header in enumerate(headers):
+        if header[1] == "[" and header[2] == table:
+            return header.end(), headers[i + 1].start() if i + 1 < len(headers) else len(text)
+    return None
 
 
 def preferences(home, client):
-    rel, table, keys = PREFERENCES[client]
+    rel, fields = PREFERENCES[client]
     path = home / rel
     cfg = tomllib.loads(path.read_text()) if path.exists() else {}
-    values = cfg.get(table, {}) if table else cfg
-    return {k: values[k] for k in keys if k in values}
+    values = {}
+    for key in fields:
+        table, name = split(key)
+        node = descend(cfg, table)
+        if node is not None and name in node:
+            values[key] = node[name]
+    return values
 
 
 def update_native(home, client, values):
-    rel, table, keys = PREFERENCES[client]
-    if (
-        not isinstance(values, dict)
-        or not values.keys() <= set(keys)
-        or not all(isinstance(v, str) and v.strip() for v in values.values())
+    rel, fields = PREFERENCES[client]
+    if not isinstance(values, dict) or not all(
+        key in fields
+        and type(value) is fields[key]
+        and (type(value) is bool or value.strip())
+        for key, value in values.items()
     ):
-        raise ValueError("未知字段或空值。允许的字符串字段：" + ", ".join(keys))
-    path = home / rel
-    before = path.read_text() if path.exists() else ""
-    original = tomllib.loads(before)
-    expected = original.setdefault(table, {}) if table else original
-    for key in keys:
-        expected.pop(key, None)
-    expected.update(values)
-    headers = list(re.finditer(r"(?m)^\s*\[([^\n]+?)\][^\n]*$", before))
-    start, end = 0, headers[0].start() if headers else len(before)
-    if table:
-        for i, m in enumerate(headers):
-            if m[1] == table:
-                start, end = (
-                    m.end(),
-                    headers[i + 1].start() if i + 1 < len(headers) else len(before),
-                )
-                break
-        else:
-            before += f"\n[{table}]\n"
-            start = end = len(before)
-    body = before[start:end]
-    for key in keys:
-        body = re.sub(r"(?m)^[ \t]*" + key + r"[ \t]*=[^\n]*\n?", "", body)
-    body = (
-        "\n"
-        + "".join(
-            f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in values.items()
+        raise ValueError(
+            "未知字段、类型不符或空值。允许的字段："
+            + ", ".join(f"{key} ({kind.__name__})" for key, kind in fields.items())
         )
-        + body.lstrip("\n")
-    )
-    result = before[:start] + body + "\n" + before[end:]
-    if tomllib.loads(result) != original:
+    path = home / rel
+    text = path.read_text() if path.exists() else ""
+    expected = tomllib.loads(text)
+    tables = {}
+    for key in fields:
+        table, name = split(key)
+        tables.setdefault(table, []).append(name)
+        node = descend(expected, table)
+        if node is not None:
+            node.pop(name, None)
+        if key in values:
+            descend(expected, table, create=True)[name] = values[key]
+    for table, names in tables.items():
+        lines = "".join(
+            f"{name} = {json.dumps(values[key], ensure_ascii=False)}\n"
+            for name in names
+            if (key := f"{table}.{name}" if table else name) in values
+        )
+        span = section(text, table)
+        if span is None:
+            if lines:
+                text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"[{table}]\n" + lines
+            continue
+        start, end = span
+        body = text[start:end]
+        for name in names:
+            body = re.sub(r"(?m)^[ \t]*" + re.escape(name) + r"[ \t]*=[^\n]*\n?", "", body)
+        body = ("\n" if table else "") + lines + body.lstrip("\n")
+        if body.strip() and end < len(text) and not body.endswith("\n\n"):
+            body = body.rstrip("\n") + "\n\n"
+        text = text[:start] + body + text[end:]
+    if tomllib.loads(text) != expected:
         raise ValueError("当前 TOML 布局无法安全更新")
-    return path, result
+    return path, text
 
 
 def plugins(home, client):

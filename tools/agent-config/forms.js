@@ -388,12 +388,16 @@ window.mountConfig = function mountConfig(doc, root, onChange) {
       return;
     }
     if (doc.fields) {
-      for (const key of doc.fields)
+      for (const [key, kind] of Object.entries(doc.fields))
         root.append(
-          input(key, data[key], (v) => {
-            if (v) data[key] = v;
-            else delete data[key];
-          }),
+          kind === "boolean"
+            ? toggle(key, data[key] === true, (v) => {
+                data[key] = v;
+              })
+            : input(key, data[key], (v) => {
+                if (v) data[key] = v;
+                else delete data[key];
+              }),
         );
       reader = () => json(data);
       return;

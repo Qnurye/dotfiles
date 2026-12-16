@@ -303,7 +303,10 @@ class Catalog:
         else:
             text = f.read_text()
         if key.startswith("agents/preferences/"):
-            item["fields"] = PREFERENCES[item["scope"]][2]
+            item["fields"] = {
+                key: "boolean" if kind is bool else "string"
+                for key, kind in PREFERENCES[item["scope"]][1].items()
+            }
         return dict(item, text=text, version=digest(text))
 
     def commit_plan(self, changes, links):

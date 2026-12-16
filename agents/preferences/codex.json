@@ -1,0 +1,9 @@
+{
+  "model": "gpt-6.2-astra",
+  "model_reasoning_effort": "medium",
+  "personality": "pragmatic",
+  "service_tier": "default",
+  "approval_policy": "never",
+  "features.memories": true,
+  "features.chronicle": true
+}
