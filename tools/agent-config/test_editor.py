@@ -195,11 +195,19 @@ class EditorTest(unittest.TestCase):
         item = self.cat.read("agents/preferences/grok.json")
         self.assertEqual(item["fields"]["ui.yolo"], "boolean")
         self.assertEqual(item["fields"]["models.default"], "string")
-        values = {"models.default": "m", "ui.yolo": False, "cli.auto_update": True}
+        self.assertEqual(item["fields"]["ui.max_thoughts_width"], "number")
+        values = {
+            "models.default": "m",
+            "ui.yolo": False,
+            "ui.max_thoughts_width": 120,
+            "cli.auto_update": True,
+        }
         self.cat.save(item["id"], item["version"], json.dumps(values))
         self.assertEqual(preferences(self.home, "Grok"), values)
         saved = tomllib.loads(native.read_text())
-        self.assertEqual(saved["ui"], {"theme": "dark", "yolo": False})
+        self.assertEqual(saved["ui"], {"theme": "dark", "yolo": False, "max_thoughts_width": 120})
+        with self.assertRaises(ValueError):
+            update_native(self.home, "Grok", {"ui.max_thoughts_width": True})
         self.assertEqual(saved["marketplace"], {"official": True, "sources": [{"name": "x"}]})
         with self.assertRaises(ValueError):
             update_native(self.home, "Grok", {"ui.yolo": "false"})

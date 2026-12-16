@@ -394,10 +394,15 @@ window.mountConfig = function mountConfig(doc, root, onChange) {
             ? toggle(key, data[key] === true, (v) => {
                 data[key] = v;
               })
-            : input(key, data[key], (v) => {
-                if (v) data[key] = v;
-                else delete data[key];
-              }),
+            : input(
+                key,
+                data[key],
+                (v) => {
+                  if (v) data[key] = v;
+                  else delete data[key];
+                },
+                kind === "number" ? "number" : "text",
+              ),
         );
       reader = () => json(data);
       return;

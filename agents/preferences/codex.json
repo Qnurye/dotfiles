@@ -5,5 +5,6 @@
   "service_tier": "default",
   "approval_policy": "never",
   "features.memories": true,
-  "features.chronicle": true
+  "features.chronicle": true,
+  "mcp_oauth_credentials_store": "keyring"
 }

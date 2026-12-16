@@ -16,6 +16,7 @@ PREFERENCES = {
             "personality": str,
             "service_tier": str,
             "approval_policy": str,
+            "mcp_oauth_credentials_store": str,
             "features.memories": bool,
             "features.chronicle": bool,
         },
@@ -26,6 +27,8 @@ PREFERENCES = {
             "models.default": str,
             "models.default_reasoning_effort": str,
             "ui.yolo": bool,
+            "ui.compact_mode": bool,
+            "ui.max_thoughts_width": int,
             "cli.auto_update": bool,
         },
     ),
@@ -75,7 +78,7 @@ def update_native(home, client, values):
     if not isinstance(values, dict) or not all(
         key in fields
         and type(value) is fields[key]
-        and (type(value) is bool or value.strip())
+        and (type(value) is not str or value.strip())
         for key, value in values.items()
     ):
         raise ValueError(

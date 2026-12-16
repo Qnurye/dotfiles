@@ -304,7 +304,7 @@ class Catalog:
             text = f.read_text()
         if key.startswith("agents/preferences/"):
             item["fields"] = {
-                key: "boolean" if kind is bool else "string"
+                key: {bool: "boolean", int: "number"}.get(kind, "string")
                 for key, kind in PREFERENCES[item["scope"]][1].items()
             }
         return dict(item, text=text, version=digest(text))

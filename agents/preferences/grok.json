@@ -1,5 +1,7 @@
 {
   "models.default_reasoning_effort": "low",
   "ui.yolo": false,
-  "cli.auto_update": true
+  "cli.auto_update": true,
+  "ui.compact_mode": false,
+  "ui.max_thoughts_width": 120
 }
