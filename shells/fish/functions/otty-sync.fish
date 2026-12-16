@@ -1,9 +1,9 @@
-function otty-sync --description 'Two-way sync Otty config with ~/dotfiles; the work machine wins conflicts'
+function otty-sync --description 'Two-way sync Otty config with ~/dotfiles; the primary machine wins conflicts'
     argparse q/quiet -- $argv; or return 1
 
     # Otty's settings GUI rewrites config.toml in place, replacing any symlink,
     # so the file is synced by content instead of linked.
-    set -l primary_host heavybowl-ii
+    set -l primary_host bowl-air
     set -l live $HOME/.config/otty/config.toml
     set -l repo $HOME/dotfiles/terminals/otty/config.toml
     set -l state_dir $HOME/.local/state/otty-sync

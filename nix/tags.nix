@@ -138,6 +138,14 @@
     deps = [ "dev/base" ];
   };
 
+  "dev/ios" = {
+    packages = [];
+    casks = [];
+    brews = [ "asc" "xcbeautify" ];
+    masApps = { Xcode = 497799835; };
+    deps = [ "dev/base" ];
+  };
+
   # ── Fonts ───────────────────────────────────────────────────
   "fonts/base" = {
     packages = [];
@@ -231,7 +239,7 @@
   # Apps present on one machine only; not part of the shared apps/* tags.
   "host/bowl-air" = {
     packages = [];
-    casks = [ "logi-options+" ];
+    casks = [];
     brews = [ "ollama" ];
     deps = [];
   };

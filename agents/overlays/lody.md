@@ -32,16 +32,16 @@ Resolve `projectId` with `lody_session_create_options`. Read `lody_help` for a c
 
 ## Seats
 
-Machine `heavybowl-ii`, `machineId` `7c938962-6ce5-4a24-a6a9-113d013ee7bf`.
+Machine `bowl-air`, `machineId` `5395849d-be6e-5e61-b61e-3109393ce50e`.
 
 | models.md seat | Harness | `agentConfigId` | `modelId` | Budget |
 | --- | --- | --- | --- | --- |
-| `claude-opus-5-5` | Claude Code | `cafe0ac5-b586-4c38-b8f5-f506d663178b` | `opus` | `reasoningEffort: "xhigh"` |
-| `gpt-6.2-sol` | Codex | `baa57e8b-34d1-4366-b1ce-4093f1fb7ecd` | `gpt-6.2-sol` | `reasoningEffort: "xhigh"` |
-| `gemini-4-neon-xhigh` | Antigravity | `92bf2cae-6d08-4724-baa3-2b456b800770` | `gemini-4-neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
-| `grok-4.7` | Grok | `41f45ea1-c532-4eba-9214-091e0dc63d8c` | `grok-4.7` | `reasoningEffort: "xhigh"` |
+| `claude-opus-5-5` | Claude Code | `7dada4e7-deee-4fd8-9d5c-81bfd4df3e55` | `opus` | `reasoningEffort: "xhigh"` |
+| `gpt-6.2-sol` | Codex | `cd259584-1a27-4969-9275-fe07b9a07cbb` | `gpt-6.2-sol` | `reasoningEffort: "xhigh"` |
+| `gemini-4-neon-xhigh` | Antigravity | `ba4a5a4e-3152-43de-a60f-1fdf26c717fc` | `gemini-4-neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
+| `grok-4.7` | Grok | none on `bowl-air` | `grok-4.7` | `reasoningEffort: "xhigh"` |
 
-When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, drop that seat, proceed with N-1, and name the dropout.
+When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, or a seat has no `agentConfigId` on the machine, drop that seat, proceed with N-1, and name the dropout. If `lody_catalog` `agent_configs` lists a Grok config on `bowl-air`, use its id for the `grok-4.7` seat.
 
 ## Loading
 

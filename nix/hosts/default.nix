@@ -28,6 +28,7 @@ in
     environment.systemPackages = resolved.packages;
     homebrew.casks = map (name: { inherit name; }) resolved.casks;
     homebrew.brews = resolved.brews;
+    homebrew.masApps = resolved.masApps;
 
     system.primaryUser = config.myConfig.username;
     users.users.${config.myConfig.username}.home = "/Users/${config.myConfig.username}";

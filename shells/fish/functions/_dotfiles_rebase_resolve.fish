@@ -1,5 +1,5 @@
-function _dotfiles_rebase_resolve --description 'Finish a stuck auto-sync rebase when only Otty config conflicts; the work machine wins'
-    set -l primary_host heavybowl-ii
+function _dotfiles_rebase_resolve --description 'Finish a stuck auto-sync rebase when only Otty config conflicts; the primary machine wins'
+    set -l primary_host bowl-air
     set -l host (scutil --get LocalHostName 2>/dev/null; or hostname -s)
 
     # During a rebase "ours" is upstream and "theirs" is the local commit being replayed.

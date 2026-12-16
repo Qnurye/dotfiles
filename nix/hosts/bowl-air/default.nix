@@ -19,6 +19,7 @@
     "dev/deno"
     "dev/c"
     "dev/k8s"
+    "dev/ios"
     "fonts/base"
     "fonts/extra"
     "apps/editors"
