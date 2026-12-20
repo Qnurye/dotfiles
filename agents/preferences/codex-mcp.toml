@@ -1,0 +1,3 @@
+[mcp_servers.posthog]
+url = "https://mcp.posthog.com/mcp?readonly=true&project_id=831593"
+scopes = ["openid", "group.product_analytics:read"]

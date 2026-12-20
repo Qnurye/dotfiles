@@ -86,10 +86,14 @@ def update_native(home, client, values):
             + ", ".join(f"{key} ({kind.__name__})" for key, kind in fields.items())
         )
     path = home / rel
+    return path, update_toml(path, values, fields)
+
+
+def update_toml(path, values, fields=None):
     text = path.read_text() if path.exists() else ""
     expected = tomllib.loads(text)
     tables = {}
-    for key in fields:
+    for key in fields or values:
         table, name = split(key)
         tables.setdefault(table, []).append(name)
         node = descend(expected, table)
@@ -118,7 +122,40 @@ def update_native(home, client, values):
         text = text[:start] + body + text[end:]
     if tomllib.loads(text) != expected:
         raise ValueError("当前 TOML 布局无法安全更新")
-    return path, text
+    return text
+
+
+def apply_codex_mcp(repo, home):
+    from catalog import atomic
+
+    source = repo / "agents/preferences/codex-mcp.toml"
+    if not source.exists():
+        return
+    servers = tomllib.loads(source.read_text())["mcp_servers"]
+    path = home / PREFERENCES["Codex"][0]
+    current = tomllib.loads(path.read_text()).get("mcp_servers", {}) if path.exists() else {}
+    values = {}
+    for name, server in servers.items():
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or set(server) != {"url", "scopes"}:
+            raise ValueError(f"MCP 只能指定名称、地址和权限：{name}")
+        if not isinstance(server["url"], str) or not server["url"].startswith("https://"):
+            raise ValueError(f"仅支持 HTTPS OAuth MCP 配置：{name}")
+        scopes = server["scopes"]
+        if not isinstance(scopes, list) or not scopes or not all(
+            isinstance(scope, str) and re.fullmatch(r"openid|[a-z_.]+:read", scope)
+            for scope in scopes
+        ):
+            raise ValueError(f"MCP 必须使用只读授权：{name}")
+        local = current.get(name, {})
+        if local.get("url", server["url"]) != server["url"] or set(local) - {
+            "url", "scopes", "enabled", "startup_timeout_sec", "tool_timeout_sec"
+        }:
+            raise ValueError(f"已有本地 MCP 配置：{name}")
+        for key, value in server.items():
+            if local.get(key) != value:
+                values[f"mcp_servers.{name}.{key}"] = value
+    if values:
+        atomic(path, update_toml(path, values))
 
 
 def plugins(home, client):
@@ -178,3 +215,4 @@ def apply_preferences(repo, home):
             if preferences(home, client) != values:
                 path, text = update_native(home, client, values)
                 atomic(path, text)
+    apply_codex_mcp(repo, home)

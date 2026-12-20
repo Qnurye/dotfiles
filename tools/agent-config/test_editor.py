@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from catalog import Catalog, HOOK_FILES, MANIFEST, PROMPT, pretty
 from gitops import changes, commit, run
-from native import preferences, update_native
+from native import apply_codex_mcp, apply_preferences, preferences, update_native
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -232,6 +232,57 @@ class EditorTest(unittest.TestCase):
         path.write_text(text)
         self.assertEqual(preferences(self.home, "Codex"), values)
         self.assertEqual(update_native(self.home, "Codex", values)[1], text)
+
+    def test_managed_posthog_is_scoped_and_separate_from_editor_preferences(self):
+        path = self.home / ".codex/config.toml"
+        path.parent.mkdir()
+        path.write_text('model = "local"\n[mcp_servers.other]\ncommand = "local-only"\n')
+        apply_codex_mcp(self.repo, self.home)
+        text = path.read_text()
+        cfg = tomllib.loads(text)
+        self.assertEqual(cfg["model"], "local")
+        self.assertEqual(cfg["mcp_servers"]["other"], {"command": "local-only"})
+        self.assertEqual(cfg["mcp_servers"]["posthog"], {
+            "url": "https://mcp.posthog.com/mcp?readonly=true&project_id=831593",
+            "scopes": ["openid", "group.product_analytics:read"],
+        })
+        self.assertEqual(preferences(self.home, "Codex"), {"model": "local"})
+        apply_codex_mcp(self.repo, self.home)
+        self.assertEqual(path.read_text(), text)
+        path.unlink()
+        apply_preferences(self.repo, self.home)
+        fresh = tomllib.loads(path.read_text())
+        self.assertEqual(fresh["mcp_oauth_credentials_store"], "keyring")
+        self.assertEqual(fresh["mcp_servers"]["posthog"], cfg["mcp_servers"]["posthog"])
+
+    def test_managed_mcp_refuses_credentials_and_write_scopes(self):
+        path = self.home / ".codex/config.toml"
+        path.parent.mkdir()
+        text = '[mcp_servers.posthog]\nbearer_token_env_var = "LOCAL_TOKEN"\n'
+        path.write_text(text)
+        with self.assertRaises(ValueError):
+            apply_codex_mcp(self.repo, self.home)
+        self.assertEqual(path.read_text(), text)
+        path.unlink()
+        source = self.repo / "agents/preferences/codex-mcp.toml"
+        source.write_text(source.read_text().replace(":read", ":write"))
+        with self.assertRaises(ValueError):
+            apply_codex_mcp(self.repo, self.home)
+        self.assertFalse(path.exists())
+
+    def test_managed_mcp_preserves_local_opt_out_and_repairs_scopes(self):
+        path = self.home / ".codex/config.toml"
+        apply_codex_mcp(self.repo, self.home)
+        path.write_text(path.read_text().replace(":read", ":write") + "enabled = false\n")
+        apply_codex_mcp(self.repo, self.home)
+        posthog = tomllib.loads(path.read_text())["mcp_servers"]["posthog"]
+        self.assertFalse(posthog["enabled"])
+        self.assertEqual(posthog["scopes"], ["openid", "group.product_analytics:read"])
+        other = '[mcp_servers.posthog]\nurl = "https://local.example/mcp"\n'
+        path.write_text(other)
+        with self.assertRaises(ValueError):
+            apply_codex_mcp(self.repo, self.home)
+        self.assertEqual(path.read_text(), other)
 
     @unittest.skipUnless(shutil.which("wt"), "Worktrunk required")
     def test_worktrunk_preserves_separate_index(self):
