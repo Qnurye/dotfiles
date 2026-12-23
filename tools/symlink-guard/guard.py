@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import plistlib
+import select
 import shutil
 import signal
 import stat
@@ -46,8 +47,15 @@ def link_map(repo):
     return links
 
 
-def link_revision(repo):
-    return fingerprint(repo / "tools/symlink-guard/links.json"), tuple(pstack_skills(repo))
+def manifest_paths(repo):
+    links = repo / "tools/symlink-guard/links.json"
+    return {links, links.parent, nearest_directory(repo / PSTACK_SKILLS)}
+
+
+def nearest_directory(path):
+    while not path.is_dir():
+        path = path.parent
+    return path
 
 
 def fingerprint(path):
@@ -92,6 +100,43 @@ def points_to(destination, source):
         return False
 
 
+class FileEvents:
+    def __init__(self):
+        self.queue = select.kqueue()
+        self.changes = (select.KQ_NOTE_WRITE | select.KQ_NOTE_EXTEND | select.KQ_NOTE_DELETE
+                        | select.KQ_NOTE_RENAME | select.KQ_NOTE_REVOKE)
+        self.descriptors = {}
+        self.interrupted, interrupt = os.pipe()
+        os.set_blocking(interrupt, False)
+        signal.set_wakeup_fd(interrupt)
+        self.queue.control([select.kevent(self.interrupted, select.KQ_FILTER_READ, select.KQ_EV_ADD)], 0)
+
+    def current(self, path):
+        try:
+            return os.path.samestat(os.fstat(self.descriptors[path]), os.stat(path))
+        except FileNotFoundError:
+            return False
+
+    def watch(self, paths):
+        for path in [path for path in self.descriptors if path not in paths or not self.current(path)]:
+            os.close(self.descriptors.pop(path))
+        added = set()
+        for path in paths - self.descriptors.keys():
+            try:
+                descriptor = os.open(path, os.O_EVTONLY)
+            except FileNotFoundError:
+                continue
+            self.descriptors[path] = descriptor
+            self.queue.control([select.kevent(descriptor, select.KQ_FILTER_VNODE,
+                                              select.KQ_EV_ADD | select.KQ_EV_CLEAR, self.changes)], 0)
+            added.add(path)
+        return added
+
+    def wait(self, timeout):
+        fired = {event.ident for event in self.queue.control(None, 64, timeout)}
+        return {path for path, descriptor in self.descriptors.items() if descriptor in fired}
+
+
 class Guard:
     def __init__(self, repo, home, state, settle=2.0, links=None):
         self.repo = repo.resolve()
@@ -102,6 +147,15 @@ class Guard:
         self.skill_roots = manifest(self.repo)["skillRoots"] if links is None else []
         self.pending = {}
         self.failed = {}
+
+    def reload(self):
+        links, skill_roots = link_map(self.repo), manifest(self.repo)["skillRoots"]
+        if links == self.links and skill_roots == self.skill_roots:
+            return
+        self.links, self.skill_roots = links, skill_roots
+        self.pending.clear()
+        self.failed.clear()
+        self.prune()
 
     def backup(self, source, relative, category):
         location = self.state / "backups" / f"{time.time_ns()}-{uuid.uuid4().hex[:8]}"
@@ -210,7 +264,34 @@ class Guard:
                     entry.unlink()
                     LOG.info("Removed %s; its skill no longer exists", entry)
 
-    def scan(self, now=None):
+    def folders(self):
+        nearest = {}
+        for relative in self.links:
+            parent = (self.home / relative).parent
+            if parent not in nearest:
+                nearest[parent] = nearest_directory(parent)
+        return nearest
+
+    def watched_paths(self):
+        watched = set(self.folders().values())
+        for path in list(watched):
+            watched.update(parent for parent in path.parents if parent.is_relative_to(self.home))
+        return watched
+
+    def affected(self, changed):
+        folders = self.folders()
+        return {relative for relative in self.links if folders[(self.home / relative).parent] in changed}
+
+    def unsettled(self):
+        return self.pending.keys() | self.failed.keys()
+
+    def wait_time(self, now=None):
+        now = time.monotonic() if now is None else now
+        due = [self.failed[relative][1] if relative in self.failed else self.pending[relative][1] + self.settle
+               for relative in self.unsettled()]
+        return max(0, min(due) - now) if due else None
+
+    def scan(self, now=None, relatives=None):
         now = time.monotonic() if now is None else now
         errors = 0
         # Import older aliases first so the most recent AGENTS.md edit wins.
@@ -220,7 +301,8 @@ class Guard:
             except OSError:
                 return 0
 
-        for relative, source_relative in sorted(self.links.items(), key=modified):
+        links = [item for item in self.links.items() if relatives is None or item[0] in relatives]
+        for relative, source_relative in sorted(links, key=modified):
             destination = self.home / relative
             source = self.repo / source_relative
             signature = None
@@ -233,6 +315,7 @@ class Guard:
                 failure = self.failed.get(relative)
                 if failure and failure[0] == signature and now < failure[1]:
                     continue
+                self.failed.pop(relative, None)
                 previous = self.pending.get(relative)
                 if previous is None or previous[0] != signature:
                     self.pending[relative] = (signature, now)
@@ -313,22 +396,25 @@ def main():
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         LOG.info("Watching %d links in %s", len(guard.links), home)
-        revision = link_revision(repo)
+        events = FileEvents()
+        events.watch(guard.watched_paths() | manifest_paths(repo))
         guard.prune()
+        guard.scan()
         while running:
-            current = link_revision(repo)
-            if current != revision:
+            changed = events.wait(guard.wait_time())
+            if not running:
+                break
+            if changed:
+                time.sleep(args.interval)
+                changed |= events.wait(0)
+            if changed & manifest_paths(repo):
                 try:
-                    guard.links = link_map(repo)
-                    guard.skill_roots = manifest(repo)["skillRoots"]
-                    guard.pending.clear()
-                    guard.failed.clear()
-                    guard.prune()
-                    revision = current
+                    guard.reload()
+                    changed |= guard.watched_paths()
                 except (OSError, ValueError) as error:
                     LOG.error("Cannot reload managed links: %s", error)
-            guard.scan()
-            time.sleep(args.interval)
+            changed |= events.watch(guard.watched_paths() | manifest_paths(repo))
+            guard.scan(relatives=guard.affected(changed) | guard.unsettled())
     return 0
 
 

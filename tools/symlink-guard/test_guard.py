@@ -207,6 +207,64 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0)
 
 
+    def test_wait_time_covers_only_unsettled_links(self):
+        self.assertIsNone(self.watcher.wait_time(now=0))
+        self.target.write_text("replacement")
+        self.watcher.scan(now=0)
+        self.assertEqual(self.watcher.wait_time(now=0.5), 1.5)
+        self.watcher.scan(now=2)
+        self.assertIsNone(self.watcher.wait_time(now=2))
+
+    def test_a_due_retry_with_new_content_waits_for_the_settling_window(self):
+        self.target.mkdir()
+        self.watcher.scan(now=0)
+        with self.assertLogs(guard.LOG, level="ERROR"):
+            self.watcher.scan(now=2)
+        self.assertEqual(self.watcher.wait_time(now=2), 60)
+        (self.target / "keep").write_text("changed")
+        self.watcher.scan(now=62)
+        self.assertEqual(self.watcher.wait_time(now=62), 2)
+
+    def test_watch_sleeps_until_a_parent_folder_appears_or_is_replaced(self):
+        manifest = self.repo / "tools/symlink-guard/links.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({
+            "links": {".client/deep/AGENTS.md": "AGENTS.md"}, "skills": [], "skillRoots": []}))
+        target = self.home / ".client/deep/AGENTS.md"
+        process = subprocess.Popen([sys.executable, str(HERE / "guard.py"), "watch",
+                                    "--repo", str(self.repo), "--home", str(self.home),
+                                    "--settle", "0.05", "--interval", "0.02"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def linked():
+            deadline = time.monotonic() + 5
+            while not target.is_symlink() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return target.is_symlink()
+
+        def processor_seconds():
+            used = subprocess.check_output(["ps", "-o", "cputime=", "-p", str(process.pid)], text=True)
+            minutes, seconds = used.strip().rsplit(":", 1)
+            return int(minutes.rsplit(":", 1)[-1]) * 60 + float(seconds)
+
+        try:
+            self.assertTrue(linked())
+            (self.home / ".client").rename(self.home / "moved")
+            self.assertTrue(linked())
+            shutil.rmtree(self.home / ".client")
+            target.parent.mkdir(parents=True)
+            target.write_text("written by a client")
+            self.assertTrue(linked())
+            self.assertEqual(self.source.read_text(), "written by a client")
+            time.sleep(0.3)
+            before = processor_seconds()
+            time.sleep(1)
+            self.assertLessEqual(processor_seconds() - before, 0.01)
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
+        self.assertEqual(process.returncode, 0)
+
     def test_watch_links_new_pstack_skills_and_prunes_removed_ones(self):
         manifest = self.repo / "tools/symlink-guard/links.json"
         manifest.parent.mkdir(parents=True)
