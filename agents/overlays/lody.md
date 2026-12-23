@@ -1,6 +1,6 @@
 # Lody overlay for pstack
 
-profile-version: 2026-12-10.1
+profile-version: 2026-12-23.1
 
 This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers. Inside Lody it widens that section: writers, long tasks and workers you will follow up also run as Lody sessions, so their progress shows in the sidebar and survives model switches and quota limits. Only light read-only subtasks stay on the native subagent. Where this file speaks, it overrides both the native one-seat route and the `pstack-worker` fallback.
 
@@ -36,12 +36,12 @@ Machine `bowl-air`, `machineId` `5395849d-be6e-5e61-b61e-3109393ce50e`.
 
 | models.md seat | Harness | `agentConfigId` | `modelId` | Budget |
 | --- | --- | --- | --- | --- |
-| `claude-opus-5-5` | Claude Code | `7dada4e7-deee-4fd8-9d5c-81bfd4df3e55` | `opus` | `reasoningEffort: "xhigh"` |
+| `claude-opus-5-5` | Claude Code | `7dada4e7-deee-4fd8-9d5c-81bfd4df3e55` | `claude-opus-5-5` | `reasoningEffort: "xhigh"` |
 | `gpt-6.2-sol` | Codex | `cd259584-1a27-4969-9275-fe07b9a07cbb` | `gpt-6.2-sol` | `reasoningEffort: "xhigh"` |
 | `gemini-4-neon-xhigh` | Antigravity | `ba4a5a4e-3152-43de-a60f-1fdf26c717fc` | `gemini-4-neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
-| `grok-4.7` | Grok | none on `bowl-air` | `grok-4.7` | `reasoningEffort: "xhigh"` |
+| `grok-4.7` | Grok | `030dce32-40ae-4a5c-be05-6c50d680950d` | `grok-4.7` | `reasoningEffort: "xhigh"` |
 
-When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, or a seat has no `agentConfigId` on the machine, drop that seat, proceed with N-1, and name the dropout. If `lody_catalog` `agent_configs` lists a Grok config on `bowl-air`, use its id for the `grok-4.7` seat.
+When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, or a seat has no `agentConfigId` on the machine, drop that seat, proceed with N-1, and name the dropout.
 
 ## Loading
 
