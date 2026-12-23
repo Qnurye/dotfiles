@@ -12,6 +12,7 @@ HOOK = Path(__file__).with_name("session-overlay.py")
 OVERLAY = Path(__file__).resolve().parents[1] / "overlays" / "lody.md"
 HARNESSES = ("claude", "codex", "antigravity")
 TOP_LEVEL = {"LODY_SESSION_ID": "top"}
+SEAT = "cd259584-1a27-4969-9275-fe07b9a07cbb"
 
 
 def active(overlay, body):
@@ -63,7 +64,7 @@ class SessionOverlayHookTest(unittest.TestCase):
             capture_output=True,
             text=True,
             cwd=self.root,
-            env={**inherited, **env},
+            env={**inherited, "HOME": str(self.root), **env},
         )
         self.assertEqual(p.returncode, 0)
         self.assertEqual(p.stdout.count("\n"), 1)
@@ -77,6 +78,7 @@ class SessionOverlayHookTest(unittest.TestCase):
         hook = agents / "hooks" / "session-overlay.py"
         hook.parent.mkdir(parents=True)
         shutil.copy(HOOK, hook)
+        shutil.copy(HOOK.parents[1] / "newest_model.py", agents)
         overlay = agents / "overlays" / "lody.md"
         if content is not None:
             overlay.parent.mkdir()
@@ -95,6 +97,46 @@ class SessionOverlayHookTest(unittest.TestCase):
                         ),
                         (envelope(harness, text), ""),
                     )
+
+    def offer(self, *models, name="offers.json"):
+        path = self.root / ".lody/agent-configs" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"rows": [
+            {"key": ["agentConfig", SEAT], "value": {"name": "Codex"}},
+            {"key": ["acpCapability", SEAT], "value": {"models": [{"modelId": m} for m in models]}},
+        ]}))
+        return path
+
+    def test_newest_cells_name_the_highest_offered_version(self):
+        body = f"| `astra` | Codex | `{SEAT}` | newest `gpt-*-astra` | x |"
+        hook, overlay = self.fixture(body.encode())
+        event = json.dumps(start_event("codex"))
+        for models, cell in [
+            (["gpt-6.9-astra", "gpt-6.10-astra", "gpt-7-sol"], "`gpt-6.10-astra`"),
+            (["gpt-7-sol"], "newest `gpt-*-astra`"),
+        ]:
+            with self.subTest(models=models):
+                self.offer(*models)
+                self.assertEqual(
+                    self.run_hook("codex", event, TOP_LEVEL, hook),
+                    (envelope("codex", active(overlay, body.replace("newest `gpt-*-astra`", cell))), ""),
+                )
+
+    def test_unreadable_offers_keep_the_newest_instruction(self):
+        body = f"| `astra` | Codex | `{SEAT}` | newest `gpt-*-astra` | x |"
+        hook, overlay = self.fixture(body.encode())
+        for content in ["{", "[]", '{"rows": [{}]}', '{"rows": [{"key": ["acpCapability", "a"], "value": null}]}']:
+            with self.subTest(content=content):
+                self.offer().write_text(content)
+                output, stderr = self.run_hook("codex", json.dumps(start_event("codex")), TOP_LEVEL, hook)
+                self.assertEqual(output, envelope("codex", active(overlay, body)))
+                self.assertTrue(stderr.startswith("session-overlay: failed to read offered models: "))
+
+    def test_every_overlay_seat_follows_the_newest_model(self):
+        seats = [line.split("|") for line in OVERLAY.read_text().splitlines() if line.startswith("| `")]
+        for cells in [cells for cells in seats if len(cells) == 7]:
+            with self.subTest(seat=cells[1]):
+                self.assertNotRegex(cells[1] + cells[4], r"\d")
 
     def test_lifecycle_sources(self):
         text = active(OVERLAY, OVERLAY.read_text(encoding="utf-8").strip())

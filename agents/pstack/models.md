@@ -4,79 +4,81 @@
 
 `commands` serves only the `~/.local/bin/pstack-worker ROLE BRIEF_FILE [--seat MODEL]` fallback. Each entry sets the xhigh budget and invocation permissions for one worker process. `--list ROLE` prints a role's seats.
 
+Seats name a model family, never a version. `opus` is Claude Code's own alias for the newest Opus. A `newest:PATTERN` argument becomes the highest version that the CLI's model list offers when the worker starts.
+
 ```json
 {
   "roles": {
     "feature, refactoring": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "bug-fix": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "perf-issue": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "hillclimb": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "judgment and prose": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "swarm workers": [
-      "claude-opus-5-6"
+      "opus"
     ],
     "arena runners": [
-      "claude-opus-5-6",
-      "gpt-6.2-sol",
-      "gemini-4-neon-xhigh",
-      "grok-4.7"
+      "opus",
+      "astra",
+      "neon",
+      "grok"
     ],
     "arena cross-judge pool": [
-      "gpt-6.2-sol",
-      "gemini-4-neon-xhigh",
-      "claude-opus-5-6",
-      "grok-4.7"
+      "astra",
+      "neon",
+      "opus",
+      "grok"
     ],
     "interrogate reviewers": [
-      "claude-opus-5-6",
-      "gpt-6.2-sol",
-      "gemini-4-neon-xhigh",
-      "grok-4.7"
+      "opus",
+      "astra",
+      "neon",
+      "grok"
     ]
   },
   "commands": {
-    "claude-opus-5-6": [
+    "opus": [
       "claude",
       "--model",
-      "claude-opus-5-6",
+      "opus",
       "--effort",
       "xhigh",
       "--dangerously-skip-permissions",
       "-p"
     ],
-    "gpt-6.2-sol": [
+    "astra": [
       "codex",
       "exec",
       "--model",
-      "gpt-6.2-sol",
+      "newest:gpt-*-astra",
       "-c",
       "model_reasoning_effort=\"xhigh\"",
       "--dangerously-bypass-approvals-and-sandbox",
       "--skip-git-repo-check",
       "-"
     ],
-    "gemini-4-neon-xhigh": [
+    "neon": [
       "agy",
       "--model",
-      "gemini-4-neon-xhigh",
+      "newest:gemini-*neon-xhigh",
       "--dangerously-skip-permissions",
       "-p",
       "{brief}"
     ],
-    "grok-4.7": [
+    "grok": [
       "grok",
       "-m",
-      "grok-4.7",
+      "newest:grok-*",
       "--reasoning-effort",
       "xhigh",
       "--always-approve",

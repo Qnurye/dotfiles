@@ -1,6 +1,6 @@
 # Lody overlay for pstack
 
-profile-version: 2026-12-23.3
+profile-version: 2026-12-23.4
 
 This file applies only inside a Lody session. Nothing links it into a client directory. It is the cross-harness orchestration capability that the Delegation section of poteto-mode prefers. Inside Lody it widens that section: writers, long tasks and workers you will follow up also run as Lody sessions, so their progress shows in the sidebar and survives model switches and quota limits. Only light read-only subtasks stay on the native subagent. Where this file speaks, it overrides both the native one-seat route and the `pstack-worker` fallback.
 
@@ -36,10 +36,12 @@ Machine `bowl-air`, `machineId` `5395849d-be6e-5e61-b61e-3109393ce50e`.
 
 | models.md seat | Harness | `agentConfigId` | `modelId` | Budget |
 | --- | --- | --- | --- | --- |
-| `claude-opus-5-6` | Claude Code | `7dada4e7-deee-4fd8-9d5c-81bfd4df3e55` | `opus` | `reasoningEffort: "xhigh"` |
-| `gpt-6.2-sol` | Codex | `cd259584-1a27-4969-9275-fe07b9a07cbb` | `gpt-6.2-sol` | `reasoningEffort: "xhigh"` |
-| `gemini-4-neon-xhigh` | Antigravity | `ba4a5a4e-3152-43de-a60f-1fdf26c717fc` | `gemini-4-neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
-| `grok-4.7` | Grok | `030dce32-40ae-4a5c-be05-6c50d680950d` | `grok-4.7` | `reasoningEffort: "xhigh"` and `configOptionValues: {"permission_mode": "always-approve"}`. Without it Lody makes Grok ask for every command. |
+| `opus` | Claude Code | `7dada4e7-deee-4fd8-9d5c-81bfd4df3e55` | `opus` | `reasoningEffort: "xhigh"` |
+| `astra` | Codex | `cd259584-1a27-4969-9275-fe07b9a07cbb` | newest `gpt-*-astra` | `reasoningEffort: "xhigh"` |
+| `neon` | Antigravity | `ba4a5a4e-3152-43de-a60f-1fdf26c717fc` | newest `gemini-*neon` | `configOptionValues: {"thought_level": "xhigh"}`. If the create is rejected, retry with `reasoningEffort: "xhigh"`. |
+| `grok` | Grok | `030dce32-40ae-4a5c-be05-6c50d680950d` | newest `grok-*` | `reasoningEffort: "xhigh"` and `configOptionValues: {"permission_mode": "always-approve"}`. Without it Lody makes Grok ask for every command. |
+
+Use the newest version of every model, and never write a version into a file. The hook that loads this file replaces each "newest" cell with the id Lody offers now. If a cell still says newest, call `lody_session_create_options` with that `agentConfigId` as `agentConfigQuery` and pass the highest version that matches the pattern.
 
 When a seat's harness reports an exhausted quota in `lody_catalog` `machines`, or a seat has no `agentConfigId` on the machine, drop that seat, proceed with N-1, and name the dropout.
 

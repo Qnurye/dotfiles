@@ -134,6 +134,12 @@ Commands they match run outside the sandbox, including in read-only mode.
 settings. Antigravity keeps trusted folders and saved permissions in the same
 file, so that file stays local and out of this public repository.
 
+No agent setting names a model version. Claude Code uses the `opus` alias. Codex
+has no `model` preference, so it starts on the newest model it recommends, and a
+rebuild clears a model picked in its interface. pstack seats name families such
+as `astra`; `agents/newest_model.py` finds the highest version on offer. Zed has
+no alias, so `editors/zed/settings.json` still needs a manual update.
+
 `shells/fish/config.fish` exports `CODEX_CONFIG` and `INITIAL_AGENT_MODE` for
 Codex's ACP adapter, and the `codex` function passes the matching flags to the
 CLI. Both run hooks without a trust review, in any repository. The Codex desktop

@@ -3,7 +3,7 @@
   "alwaysThinkingEnabled" : true,
   "askUserQuestionTimeout" : "5m",
   "editorMode" : "normal",
-  "effortLevel" : "high",
+  "effortLevel" : "xhigh",
   "enabledPlugins" : {
     "cc-plugin-agents-md@builtin" : false,
     "cc-plugin-plugin-authoring@builtin" : false,
@@ -179,14 +179,6 @@
     ]
   },
   "model" : "opus",
-  "modelSettings" : {
-    "claude-opus-5-5" : {
-      "effortLevel" : "xhigh"
-    },
-    "claude-opus-5-6" : {
-      "effortLevel" : "xhigh"
-    }
-  },
   "permissions" : {
     "allow" : [
       "Bash",

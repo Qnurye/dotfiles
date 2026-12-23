@@ -2,9 +2,37 @@
 import argparse
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from newest_model import newest
+
+NEWEST = "newest:"
+
+
+def offered_models(executable):
+    codex = Path(executable).name == "codex"
+    listing = subprocess.run(
+        [executable, *(["debug", "models"] if codex else ["models"])],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=True,
+    ).stdout
+    if codex:
+        return [model["slug"] for model in json.loads(listing)["models"] if model["visibility"] == "list"]
+    return re.findall(r"[a-z][\w.-]*", listing)
+
+
+def resolve(executable, argument):
+    if not argument.startswith(NEWEST):
+        return argument
+    pattern = argument.removeprefix(NEWEST)
+    model = newest(offered_models(executable), pattern)
+    if not model:
+        raise ValueError(f"{executable} offers no model matching {pattern}")
+    return model
 
 
 def main():
@@ -38,6 +66,7 @@ def main():
         executable = shutil.which(command[0], path=search_path)
         if not executable:
             parser.error(f"CLI unavailable: {command[0]}")
+        command = [resolve(executable, argument) for argument in command]
         with args.brief.open("rb") as brief:
             if "{brief}" in command:
                 prompt = brief.read().decode()
@@ -47,7 +76,7 @@ def main():
                 stdin = brief.fileno()
             os.dup2(stdin, 0)
             os.execve(executable, command, dict(os.environ, PATH=search_path))
-    except (OSError, ValueError, IndexError, KeyError) as error:
+    except (OSError, ValueError, IndexError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(f"pstack-worker: {error}")
 
 

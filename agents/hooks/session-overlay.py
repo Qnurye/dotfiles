@@ -1,8 +1,14 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from newest_model import newest
+
+OFFERS = Path.home() / ".lody" / "agent-configs"
+NEWEST_CELL = re.compile(r"(`([0-9a-f-]{36})` \| )newest `([^`]+)`")
 OVERLAY = Path(__file__).resolve().parents[1] / "overlays" / "lody.md"
 VALID_HARNESSES = frozenset({"claude", "codex", "antigravity"})
 SKIP_SOURCES = frozenset({"resume"})
@@ -36,6 +42,29 @@ def event_matches(harness, event):
     return event.get("source") not in SKIP_SOURCES
 
 
+def offered_models(offers=OFFERS):
+    return {
+        row["key"][1]: [model["modelId"] for model in row["value"]["models"]]
+        for path in offers.glob("*.json")
+        for row in json.loads(path.read_text(encoding="utf-8"))["rows"]
+        if row["key"][0] == "acpCapability"
+    }
+
+
+def name_newest_models(body):
+    try:
+        offered = offered_models()
+    except (OSError, ValueError, LookupError, TypeError) as exc:
+        print(f"session-overlay: failed to read offered models: {exc}", file=sys.stderr)
+        return body
+
+    def cell(match):
+        model = newest(offered.get(match[2], []), match[3])
+        return f"{match[1]}`{model}`" if model else match[0]
+
+    return NEWEST_CELL.sub(cell, body)
+
+
 def load_context(overlay_path=OVERLAY):
     try:
         body = overlay_path.read_text(encoding="utf-8").strip()
@@ -47,7 +76,7 @@ def load_context(overlay_path=OVERLAY):
     return (
         "overlay-hook: active\n"
         f"Runtime delegation rules from {overlay_path}, loaded at session start. "
-        f"Apply them above pstack defaults. Do not read the file again.\n\n{body}"
+        f"Apply them above pstack defaults. Do not read the file again.\n\n{name_newest_models(body)}"
     )
 
 
