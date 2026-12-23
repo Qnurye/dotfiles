@@ -32,6 +32,13 @@ PREFERENCES = {
             "cli.auto_update": bool,
         },
     ),
+    "Antigravity": (
+        ".gemini/antigravity-cli/settings.json",
+        {
+            "toolPermission": str,
+            "allowNonWorkspaceAccess": bool,
+        },
+    ),
 }
 
 HEADER = re.compile(r"(?m)^[ \t]*(\[\[?)[ \t]*([^\[\]\n]+?)[ \t]*\]\]?[ \t]*(?:#[^\n]*)?$")
@@ -60,10 +67,14 @@ def section(text, table):
     return None
 
 
+def load(path):
+    text = path.read_text() if path.exists() else ""
+    return json.loads(text or "{}") if path.suffix == ".json" else tomllib.loads(text)
+
+
 def preferences(home, client):
     rel, fields = PREFERENCES[client]
-    path = home / rel
-    cfg = tomllib.loads(path.read_text()) if path.exists() else {}
+    cfg = load(home / rel)
     values = {}
     for key in fields:
         table, name = split(key)
@@ -86,7 +97,13 @@ def update_native(home, client, values):
             + ", ".join(f"{key} ({kind.__name__})" for key, kind in fields.items())
         )
     path = home / rel
-    return path, update_toml(path, values, fields)
+    update = update_json if path.suffix == ".json" else update_toml
+    return path, update(path, values, fields)
+
+
+def update_json(path, values, fields):
+    local = {key: value for key, value in load(path).items() if key not in fields}
+    return json.dumps(local | values, ensure_ascii=False, indent=2) + "\n"
 
 
 def update_toml(path, values, fields=None):
@@ -136,15 +153,15 @@ def apply_codex_mcp(repo, home):
     current = tomllib.loads(path.read_text()).get("mcp_servers", {}) if path.exists() else {}
     values = {}
     for name, server in servers.items():
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or set(server) != {"url", "scopes"}:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or set(server) - {"scopes"} != {"url"}:
             raise ValueError(f"MCP 只能指定名称、地址和权限：{name}")
         if not isinstance(server["url"], str) or not server["url"].startswith("https://"):
             raise ValueError(f"仅支持 HTTPS OAuth MCP 配置：{name}")
-        scopes = server["scopes"]
-        if not isinstance(scopes, list) or not scopes or not all(
+        scopes = server.get("scopes")
+        if "scopes" in server and not (isinstance(scopes, list) and scopes and all(
             isinstance(scope, str) and re.fullmatch(r"openid|[a-z_.]+:read", scope)
             for scope in scopes
-        ):
+        )):
             raise ValueError(f"MCP 必须使用只读授权：{name}")
         local = current.get(name, {})
         if local.get("url", server["url"]) != server["url"] or set(local) - {

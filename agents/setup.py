@@ -150,6 +150,13 @@ class Setup:
             if path.is_symlink() and path.resolve() == (self.repo / source).resolve():
                 self.archive_path(path)
 
+    def adopt_codex_rules(self):
+        relative = ".codex/rules"
+        path = self.home / relative
+        if path.is_dir() and not path.is_symlink():
+            guard = self.guard.Guard(self.repo, self.home, self.archive.parent)
+            guard.repair(relative, guard.links[relative], self.guard.fingerprint(path))
+
     @staticmethod
     def copy_missing(source, destination):
         if not Path(destination).exists():
@@ -426,11 +433,12 @@ def main():
     codex_prompt = setup.home / ".codex/AGENTS.md"
     if codex_prompt.is_file() and not codex_prompt.is_symlink() and codex_prompt.stat().st_size == 0:
         setup.archive_path(codex_prompt)
+    setup.retire_links()
+    setup.adopt_codex_rules()
     sys.path.insert(0, str(setup.repo / "tools/agent-config"))
     from native import apply_preferences
     apply_preferences(setup.repo, setup.home)
     setup.migrate_skills()
-    setup.retire_links()
     setup.prepare_codex_hooks()
     if not args.prepare_links_only:
         setup.uninstall_codegraph()

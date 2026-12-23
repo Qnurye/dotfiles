@@ -10,7 +10,8 @@ shells/fish/fish_variables*
 
 # Managed by Codex at runtime
 agents/skills/.system/
-agents/codex-rules/default.rules
+agents/codex-rules/*
+!agents/codex-rules/dotfiles.rules
 
 # Synced by Claude Code at runtime, per machine
 agents/skills/synced/

@@ -159,10 +159,10 @@ class Catalog:
         for client in PREFERENCES:
             add(
                 f"agents/preferences/{client.lower()}.json",
-                "模型偏好",
+                "本机偏好",
                 "Settings",
                 client,
-                "保存后写入 dotfiles 和本机原生 TOML，新会话读取。",
+                "保存后写入 dotfiles 和本机原生配置，新会话读取。",
             )
         add(
             "settings:claude",

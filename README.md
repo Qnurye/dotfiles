@@ -121,14 +121,18 @@ still wait for an answer.
 |--------|---------|
 | Claude Code | `bypassPermissions` in `agents/claude-settings.json`. `agents/hooks/auto-approve.py` covers sessions a host starts in another mode, except plan mode. |
 | Codex | The same hook on `PermissionRequest`, plus the rules in `agents/codex-rules/dotfiles.rules`. |
-| Antigravity | `toolPermission` in `agents/antigravity-settings.json` |
-| Grok | `ui.yolo` in `agents/preferences/grok.json`. A host that sends its own permission mode overrides it. |
+| Antigravity | `toolPermission` in `agents/preferences/antigravity.json`. Its terminal interface still asks once whether to trust each new folder. |
+| Grok | `ui.yolo` in `agents/preferences/grok.json`. A host that sends its own permission mode overrides it: under Lody, set Permission Mode to "Always Approve" when starting a Grok session by hand. |
 
 `~/.codex/rules` links to the whole `agents/codex-rules` directory because Codex
 ignores a `.rules` file that is itself a symlink. Codex saves its own "always
 allow" answers there in `default.rules`, which Git ignores. The rules for `rm`,
 `sudo`, `env`, `trap` and shell scripts lift Codex's built-in ban on `rm -f`.
 Commands they match run outside the sandbox, including in read-only mode.
+
+`agents/setup.py` merges the files in `agents/preferences` into each client's own
+settings. Antigravity keeps trusted folders and saved permissions in the same
+file, so that file stays local and out of this public repository.
 
 `shells/fish/config.fish` exports `CODEX_CONFIG` and `INITIAL_AGENT_MODE` for
 Codex's ACP adapter, and the `codex` function passes the matching flags to the

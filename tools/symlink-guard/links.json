@@ -20,7 +20,6 @@
     ".claude/settings.json": "agents/claude-settings.json",
     ".claude/agents": "agents/agents",
     ".gemini/config/hooks.json": "agents/antigravity-hooks.json",
-    ".gemini/antigravity-cli/settings.json": "agents/antigravity-settings.json",
     ".codex/hooks.json": "agents/codex-hooks.json",
     ".codex/rules": "agents/codex-rules"
   },

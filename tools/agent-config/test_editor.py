@@ -9,9 +9,13 @@ from unittest.mock import patch
 
 from catalog import Catalog, HOOK_FILES, MANIFEST, PROMPT, pretty
 from gitops import changes, commit, run
-from native import apply_codex_mcp, apply_preferences, preferences, update_native
+from native import PREFERENCES, apply_codex_mcp, apply_preferences, preferences, update_native
 
 SOURCE = Path(__file__).resolve().parents[2]
+SCOPED_MCP = """[mcp_servers.posthog]
+url = "https://mcp.posthog.com/mcp?readonly=true"
+scopes = ["openid", "group.product_analytics:read"]
+"""
 
 
 class EditorTest(unittest.TestCase):
@@ -233,7 +237,30 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(preferences(self.home, "Codex"), values)
         self.assertEqual(update_native(self.home, "Codex", values)[1], text)
 
+    def manage_mcp(self, text=SCOPED_MCP):
+        source = self.repo / "agents/preferences/codex-mcp.toml"
+        source.write_text(text)
+        return source
+
+    def test_repository_preferences_apply_to_a_new_home(self):
+        apply_preferences(self.repo, self.home)
+        for client in PREFERENCES:
+            source = self.repo / f"agents/preferences/{client.lower()}.json"
+            self.assertEqual(preferences(self.home, client), json.loads(source.read_text()))
+
+    def test_antigravity_preferences_keep_local_settings_out_of_the_repository(self):
+        path = self.home / ".gemini/antigravity-cli/settings.json"
+        path.parent.mkdir(parents=True)
+        local = {"trustedWorkspaces": ["/work/client"], "permissions": {"allow": ["command(ls)"]}}
+        path.write_text(json.dumps(local | {"toolPermission": "request-review"}))
+        apply_preferences(self.repo, self.home)
+        shared = json.loads((self.repo / "agents/preferences/antigravity.json").read_text())
+        self.assertEqual(shared, {"toolPermission": "always-proceed", "allowNonWorkspaceAccess": True})
+        self.assertEqual(json.loads(path.read_text()), local | shared)
+        self.assertEqual(preferences(self.home, "Antigravity"), shared)
+
     def test_managed_posthog_is_scoped_and_separate_from_editor_preferences(self):
+        self.manage_mcp()
         path = self.home / ".codex/config.toml"
         path.parent.mkdir()
         path.write_text('model = "local"\n[mcp_servers.other]\ncommand = "local-only"\n')
@@ -243,7 +270,7 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(cfg["model"], "local")
         self.assertEqual(cfg["mcp_servers"]["other"], {"command": "local-only"})
         self.assertEqual(cfg["mcp_servers"]["posthog"], {
-            "url": "https://mcp.posthog.com/mcp?readonly=true&project_id=831593",
+            "url": "https://mcp.posthog.com/mcp?readonly=true",
             "scopes": ["openid", "group.product_analytics:read"],
         })
         self.assertEqual(preferences(self.home, "Codex"), {"model": "local"})
@@ -255,7 +282,20 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(fresh["mcp_oauth_credentials_store"], "keyring")
         self.assertEqual(fresh["mcp_servers"]["posthog"], cfg["mcp_servers"]["posthog"])
 
+    def test_managed_mcp_may_leave_scopes_to_the_server(self):
+        path = self.home / ".codex/config.toml"
+        self.manage_mcp('[mcp_servers.posthog]\nurl = "https://mcp.posthog.com/mcp"\n')
+        apply_codex_mcp(self.repo, self.home)
+        self.assertEqual(tomllib.loads(path.read_text())["mcp_servers"]["posthog"],
+                         {"url": "https://mcp.posthog.com/mcp"})
+        path.unlink()
+        self.manage_mcp('[mcp_servers.posthog]\nurl = "https://mcp.posthog.com/mcp"\nscopes = []\n')
+        with self.assertRaises(ValueError):
+            apply_codex_mcp(self.repo, self.home)
+        self.assertFalse(path.exists())
+
     def test_managed_mcp_refuses_credentials_and_write_scopes(self):
+        source = self.manage_mcp()
         path = self.home / ".codex/config.toml"
         path.parent.mkdir()
         text = '[mcp_servers.posthog]\nbearer_token_env_var = "LOCAL_TOKEN"\n'
@@ -264,13 +304,13 @@ class EditorTest(unittest.TestCase):
             apply_codex_mcp(self.repo, self.home)
         self.assertEqual(path.read_text(), text)
         path.unlink()
-        source = self.repo / "agents/preferences/codex-mcp.toml"
         source.write_text(source.read_text().replace(":read", ":write"))
         with self.assertRaises(ValueError):
             apply_codex_mcp(self.repo, self.home)
         self.assertFalse(path.exists())
 
     def test_managed_mcp_preserves_local_opt_out_and_repairs_scopes(self):
+        self.manage_mcp()
         path = self.home / ".codex/config.toml"
         apply_codex_mcp(self.repo, self.home)
         path.write_text(path.read_text().replace(":read", ":write") + "enabled = false\n")

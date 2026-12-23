@@ -123,6 +123,7 @@ class GuardTests(unittest.TestCase):
         with self.assertLogs(guard.LOG, level="ERROR"):
             self.assertEqual(self.settle(), 1)
         self.assertTrue(self.target.is_dir())
+        self.assertFalse((self.state / "backups").exists())
         self.assertEqual(self.source.read_text(), "original\n")
 
     def test_directory_replacement_merges_without_deleting_source_files(self):
@@ -164,6 +165,7 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(self.settle(), 1)
         self.assertEqual((source / "a").read_text(), "original")
         self.assertFalse(replacement.is_symlink())
+        self.assertFalse((self.state / "backups").exists())
         self.assertEqual(self.watcher.scan(now=4), 0)
 
     def test_legacy_directory_with_links_to_its_source_can_be_migrated(self):
@@ -306,6 +308,30 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((rules / "dotfiles.rules").read_text(), "shared\n")
         self.setup.retire_links()
         self.assertEqual((rules / "dotfiles.rules").read_text(), "shared\n")
+
+    def test_link_preparation_converts_a_real_codex_rules_folder_without_the_watcher(self):
+        shutil.copytree(HERE.parents[1] / "tools/agent-config", self.repo / "tools/agent-config",
+                        ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+        source = self.repo / "agents/codex-rules"
+        source.mkdir(parents=True)
+        (source / "dotfiles.rules").write_text("shared\n")
+        rules = self.home / ".codex/rules"
+        rules.mkdir(parents=True)
+        (rules / "default.rules").write_text("local\n")
+        (rules / "dotfiles.rules").symlink_to(self.repo / "agents/codex.rules")
+        preferences = self.repo / "agents/preferences"
+        preferences.mkdir()
+        (preferences / "codex-mcp.toml").write_text('[mcp_servers.bad]\nurl = "http://insecure"\n')
+        command = [sys.executable, HERE.parents[1] / "agents/setup.py", "--prepare-links-only",
+                   "--repo", self.repo, "--home", self.home]
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        self.assertTrue(rules.is_symlink())
+        self.assertEqual(rules.resolve(), source.resolve())
+        self.assertEqual((rules / "default.rules").read_text(), "local\n")
+        self.assertEqual((rules / "dotfiles.rules").read_text(), "shared\n")
+        (preferences / "codex-mcp.toml").unlink()
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        self.assertTrue(rules.is_symlink())
 
     def test_retired_link_path_holding_user_content_is_kept(self):
         rules = self.home / ".claude/rules"

@@ -110,7 +110,8 @@ class Guard:
         copy_path(source, destination)
         return destination
 
-    def merge_directory(self, replacement, source):
+    @staticmethod
+    def plan_merge(replacement, source):
         operations = []
 
         def plan(incoming, original):
@@ -133,7 +134,10 @@ class Guard:
                     raise ValueError(f"Unsupported file type: {entry}")
 
         plan(replacement, source)
-        for entry, target, directory in operations:
+        return operations
+
+    def merge_directory(self, replacement, source):
+        for entry, target, directory in self.plan_merge(replacement, source):
             if directory:
                 target.mkdir(exist_ok=True)
             else:
@@ -157,18 +161,20 @@ class Guard:
 
         incoming = None
         if expected is not None and not destination.is_symlink():
+            if destination.is_dir() and source.is_dir():
+                self.plan_merge(destination, source)
+            elif not (destination.is_file() and source.is_file()):
+                raise ValueError(f"Replacement/source type mismatch: {destination}")
             incoming = self.backup(destination, relative, "replacement")
             if fingerprint(destination) != expected:
                 return False
             self.backup(source, source_relative, "source")
-            if destination.is_file() and source.is_file():
+            if source.is_dir():
+                self.merge_directory(incoming, source)
+            else:
                 content = incoming.read_bytes()
                 if source.read_bytes() != content:
                     atomic_write(source, content, source.stat().st_mode & 0o777)
-            elif destination.is_dir() and source.is_dir():
-                self.merge_directory(incoming, source)
-            else:
-                raise ValueError(f"Replacement/source type mismatch: {destination}")
         elif destination.is_symlink():
             self.backup(destination, relative, "link")
 

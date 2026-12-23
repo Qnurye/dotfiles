@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 
@@ -15,13 +16,10 @@ SHARED_ROOTS = ["agents/AGENTS.md", "agents/pstack", "agents/skills"]
 
 
 def distributed_files():
-    roots = {REPO / source for source in guard.link_map(REPO).values()}
-    roots.update(REPO / root for root in SHARED_ROOTS)
-    files = set()
-    for root in roots:
-        files.update(path for path in ([root] if root.is_file() else root.rglob("*"))
-                     if path.is_file() and "node_modules" not in path.parts)
-    return sorted(files)
+    roots = sorted({*guard.link_map(REPO).values(), *SHARED_ROOTS})
+    listed = subprocess.check_output(
+        ["git", "-C", str(REPO), "ls-files", "-coz", "--exclude-standard", "--", *roots], text=True)
+    return sorted({REPO / name for name in listed.split("\0") if name and (REPO / name).is_file()})
 
 
 class NeutralityTests(unittest.TestCase):
