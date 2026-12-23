@@ -63,7 +63,9 @@ The install script will automatically install:
 ## Managed symlinks
 
 `tools/symlink-guard/links.json` defines links for Nix, the installer, and the
-`es.qnury.dotfiles-link-guard` LaunchAgent. The watcher polls once per second.
+`es.qnury.dotfiles-link-guard` LaunchAgent. The watcher sleeps until macOS
+reports a change in a watched folder, and retries a failed repair every 60
+seconds.
 When an app replaces a link with a regular file, it waits for two seconds of
 stable metadata, backs up the replacement and repository version, imports the
 new content, and restores the link. Multiple instruction aliases are processed
@@ -158,6 +160,14 @@ Claude Code's checks on `rm`. Claude Code offers no switch that works under Lody
 for commands it cannot fully parse, mostly long scripts. Those still reach Lody
 as a request, and `auto-approve.py` answers it at once, so an alert can appear
 for a command that already ran.
+
+Agents wait for events instead of polling. `agents/AGENTS.md` holds the rule for
+every client. Codex cannot start a turn when a command exits, so
+`developer_instructions` in `agents/preferences/codex.json` tells it how to wait
+inside one blocking call. `pr-wait` blocks until the checks of a pull request
+finish, a review arrives or it merges. GitHub pushes those events through
+`gh event listen`, a preview that needs only read access and no webhook. Without
+the preview, `pr-wait` reads the pull request once a minute.
 
 `python3 agents/setup.py --plugins-only` applies the plugin policy to the local
 clients. Claude keeps Worktrunk, Vercel, Cloudflare and Obsidian at their

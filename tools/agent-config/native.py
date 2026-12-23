@@ -16,6 +16,7 @@ PREFERENCES = {
             "personality": str,
             "service_tier": str,
             "approval_policy": str,
+            "developer_instructions": str,
             "mcp_oauth_credentials_store": str,
             "features.memories": bool,
             "features.chronicle": bool,

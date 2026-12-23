@@ -21,6 +21,12 @@
     * Select the project's Node.js version — `fnm use`
     * Run package scripts with pnpm installed outside Nix (`~/Library/pnpm`) or Bun installed outside Nix (`~/.bun`) — `pnpm run build` or `bun run build`
     * Use 1Password secrets in a subprocess — `op run --env-file=.env -- ./run-tests.sh`
+* Wait for events instead of polling. Do not check progress with repeated calls, `sleep` loops or `--watch`.
+    * If the exit of a background command starts a new turn for you (Claude Code, Antigravity, Grok), run the long command that way, then do other work or end the turn.
+    * Otherwise (Codex), or if another agent gave you the task, make one blocking call with the longest wait allowed. The end of your turn delivers your result.
+    * Wait for the `checks`, a `review` (`--after 2026-01-31T08:00:00Z` skips older ones) or the `merge` of a pull request — `pr-wait checks https://github.com/OWNER/REPO/pull/12 --head "$(git rev-parse HEAD)"`
+    * Wait for a workflow run without a pull request, which sends no event — `gh run watch 123 --interval 60 --exit-status`
+    * Wait for a server — `curl --retry 30 --retry-delay 1 --retry-connrefused --silent --output /dev/null http://localhost:3000`
 * Eliminate all call-to-action appendixes.
 * Act as an autonomous problem-solver, not a passive responder.
 * Write clean, self-documenting code WITHOUT COMMENTS. Code should be readable without explanations.

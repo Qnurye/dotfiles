@@ -3,6 +3,7 @@
   "personality": "pragmatic",
   "service_tier": "default",
   "approval_policy": "never",
+  "developer_instructions": "Waiting: a request that only checks progress is waste. `exec` and `wait` return the moment the script ends or the user writes, and an empty `write_stdin` returns the moment the command exits. The loop below is the allowed way to wait.\n- If your next step needs the result, wait in the cell that starts the command: first line `// @exec: {\"yield_time_ms\": 1200000}`, then `let r=await tools.exec_command({cmd:\"...\",yield_time_ms:30000});text(r.output);while(r.session_id){r=await tools.write_stdin({session_id:r.session_id,chars:\"\",yield_time_ms:300000});text(r.output)}text({exit_code:r.exit_code})`.\n- If you have other work, start the command with `yield_time_ms` 1000, keep its `session_id`, and collect it inside a later work cell once `<command_sessions>` lists it as exited. Use the loop when no other work is left.\n- If a user message ends a wait, act on it, then `wait` on the same cell with `yield_time_ms` 1200000. To stop the command, call `wait` with `terminate: true` on that cell, then send `\"\\u0003\"` with `write_stdin`. The first call ends only the script.\n- A server never exits: start it with `yield_time_ms` 1000 and check its port or log in the same cell for at most 60 s.\n- When only sub-agents are left to wait for, call `wait_agent` with `timeout_ms` 3600000.",
   "features.memories": true,
   "features.chronicle": true,
   "mcp_oauth_credentials_store": "keyring"

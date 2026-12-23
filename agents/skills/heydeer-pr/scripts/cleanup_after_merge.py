@@ -36,6 +36,13 @@ def read_pr(pr_url, wait):
             time.sleep(delay)
 
 
+def wait_for_state_change(pr_url):
+    event = "com.github.pull_request.state.changed.v1"
+    command = ["gh", "event", "listen", "--resource", pr_url, "--event", event, "--timeout", "10m"]
+    if subprocess.run(command, stdout=subprocess.DEVNULL).returncode not in (0, 8):
+        time.sleep(60)
+
+
 def cleanup(pr_url, worktree, wait):
     control = Path.cwd().resolve()
     if already_removed(control, worktree):
@@ -60,7 +67,7 @@ def cleanup(pr_url, worktree, wait):
         if pr["state"] != "OPEN" or not wait:
             print(f"PR is {pr['state']}. Keeping {worktree}.")
             return
-        time.sleep(60)
+        wait_for_state_change(pr_url)
 
     if already_removed(control, worktree):
         return

@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Block until the checks of a pull request finish, a review arrives, or it merges.
+
+GitHub pushes the events through `gh event listen`. One JSON line reports the result.
+Exit status: 0 done, 1 checks failed, 3 closed, 4 no checks, checks that need approval
+or another head commit, 8 timeout, anything else an error.
+"""
+
+import argparse
+import contextlib
+import json
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+EVENTS = {
+    "checks": ("check_suite.status.changed", "head.changed", "state.changed"),
+    "review": ("review.submitted", "head.changed", "state.changed"),
+    "merge": ("state.changed",),
+}
+QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+state headRefOid author{login}
+reviews(last:30){nodes{author{login} state submittedAt url commit{oid}}}
+commits(last:1){nodes{commit{
+checkSuites(first:100,filterBy:{appId:15368}){nodes{status conclusion workflowRun{event workflow{name}}}}
+statusCheckRollup{contexts(first:100){
+checkRunCountsByState{state count} statusContextCountsByState{state count}
+}}}}}}}}"""
+FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
+SETTLED = FAILED | {"SUCCESS", "NEUTRAL", "SKIPPED", "COMPLETED"}
+DONE, CHECKS_FAILED, CLOSED, NOTHING_TO_AWAIT, TIMEOUT, CRASHED = 0, 1, 3, 4, 8, 70
+CHANGED, ATTACHED, BROKEN, GONE = "changed", "attached", "broken", "gone"
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+SETTLE_SECONDS = 20
+FALLBACK_SECONDS = 60
+STATUS_CONTEXT_SECONDS = 300
+START_GRACE_SECONDS = 120
+
+
+def read_json(*arguments):
+    result = subprocess.run(["gh", *arguments], capture_output=True, text=True, timeout=60)
+    if "Could not resolve to a" in result.stderr:
+        raise ValueError(result.stderr.strip())
+    if result.returncode:
+        raise ConnectionError(result.stderr.strip()[:300])
+    return json.loads(result.stdout)
+
+
+def read_pr(owner, name, number):
+    fields = ("-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}")
+    return read_json("api", "graphql", *fields)["data"]["repository"]["pullRequest"]
+
+
+def latest_failures(url):
+    checks = read_json("pr", "checks", url, "--json", "name,state,workflow,link")
+    return [check for check in checks if check["state"] in FAILED]
+
+
+def actions_suites(pr):
+    return pr["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"]
+
+
+def tally(pr):
+    commit = pr["commits"]["nodes"][0]["commit"]
+    contexts = (commit["statusCheckRollup"] or {}).get("contexts", {})
+    runs = contexts.get("checkRunCountsByState") or []
+    statuses = contexts.get("statusContextCountsByState") or []
+    everything = runs + statuses
+    open_suites = sum(suite["status"] != "COMPLETED" for suite in actions_suites(pr))
+    return {
+        "total": sum(row["count"] for row in everything),
+        "failures": sum(row["count"] for row in everything if row["state"] in FAILED),
+        "pending_runs": open_suites + sum(row["count"] for row in runs if row["state"] not in SETTLED),
+        "pending_statuses": sum(row["count"] for row in statuses if row["state"] not in SETTLED),
+    }
+
+
+def unapproved_workflows(pr):
+    latest = {}
+    for suite in actions_suites(pr):
+        if run := suite.get("workflowRun"):
+            latest[run["event"], run["workflow"]["name"]] = suite["conclusion"]
+    return sorted(name for (_, name), conclusion in latest.items() if conclusion == "ACTION_REQUIRED")
+
+
+def fresh_reviews(pr, after):
+    return [
+        review
+        for review in pr["reviews"]["nodes"]
+        if (review["submittedAt"] or "") > after
+        and (review["commit"] or {}).get("oid") == pr["headRefOid"]
+        and review["author"] != pr["author"]
+    ]
+
+
+def verdict(pr, url, goal, after, head):
+    on_head = pr["headRefOid"].startswith(head)
+    if goal == "merge" and pr["state"] == "MERGED":
+        return DONE, {"result": "merged"}
+    if goal == "checks" and on_head:
+        checks = tally(pr)
+        if checks["total"] and not checks["pending_runs"] and not checks["pending_statuses"]:
+            failed = latest_failures(url) if checks["failures"] else []
+            if not failed and (workflows := unapproved_workflows(pr)):
+                return NOTHING_TO_AWAIT, {"result": "approval_required", "workflows": workflows}
+            return (CHECKS_FAILED if failed else DONE), {
+                "result": "failed" if failed else "passed",
+                "total": checks["total"],
+                "failed": failed,
+            }
+    if goal == "review" and on_head and (reviews := fresh_reviews(pr, after)):
+        return DONE, {"result": "reviewed", "reviews": reviews}
+    if pr["state"] != "OPEN":
+        return CLOSED, {"result": pr["state"].lower()}
+    return None
+
+
+def nothing_to_await(pr, goal, head):
+    if goal != "merge" and not pr["headRefOid"].startswith(head):
+        return "other_head"
+    if goal == "checks":
+        checks = tally(pr)
+        if not checks["total"] and not checks["pending_runs"]:
+            return "approval_required" if unapproved_workflows(pr) else "no_checks"
+    return None
+
+
+def follow_status(stream, wake):
+    with stream:
+        for line in stream:
+            if line.startswith("Listening for events"):
+                wake.put(ATTACHED)
+            elif re.search(r"retrying|reconnecting|creating it again", line):
+                wake.put(BROKEN)
+            elif not line.startswith("Changes made"):
+                print(line.rstrip(), file=sys.stderr)
+
+
+def follow_events(process, wake):
+    with process.stdout:
+        for _ in process.stdout:
+            wake.put(CHANGED)
+    process.wait()
+    wake.put(GONE)
+
+
+@contextlib.contextmanager
+def listener(url, goal, timeout):
+    wake = queue.Queue()
+    types = ",".join(f"com.github.pull_request.{name}.v1" for name in EVENTS[goal])
+    process = subprocess.Popen(
+        ["gh", "event", "listen", "--resource", url, "--event", types, "--follow", "--timeout", f"{timeout + FALLBACK_SECONDS:.0f}"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+    )
+    followers = [
+        threading.Thread(target=follow_status, args=(process.stderr, wake), daemon=True),
+        threading.Thread(target=follow_events, args=(process, wake), daemon=True),
+    ]
+    for follower in followers:
+        follower.start()
+    try:
+        yield wake
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGTERM)
+        for follower in followers:
+            follower.join(timeout=5)
+
+
+def next_signals(wake, seconds):
+    try:
+        signals = [wake.get(timeout=max(seconds, 0))]
+    except queue.Empty:
+        return []
+    while not wake.empty():
+        signals.append(wake.get_nowait())
+    return signals
+
+
+def wait(url, goal, after="", head="", timeout=1500):
+    address = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", url)
+    if not address:
+        raise ValueError(f"Not a github.com pull request URL: {url}")
+    started = time.monotonic()
+    report = {"url": address[0], "source": "events", "reads": 0}
+    recheck = FALLBACK_SECONDS
+    head_since, attached = started, False
+    with listener(address[0], goal, timeout) as wake:
+        while (left := started + timeout - time.monotonic()) > 0:
+            signals = next_signals(wake, min(left, recheck or left))
+            for received in signals:
+                if received != CHANGED:
+                    attached = received == ATTACHED
+            if GONE in signals:
+                report["source"] = "polling"
+            try:
+                pr = read_pr(*address.groups())
+                outcome = verdict(pr, address[0], goal, after, head)
+            except (ConnectionError, subprocess.TimeoutExpired) as error:
+                if not report["reads"] and time.monotonic() - started > START_GRACE_SECONDS:
+                    raise
+                print(f"Read failed, trying again. {error}", file=sys.stderr)
+                recheck = FALLBACK_SECONDS
+                continue
+            if pr["headRefOid"] != report.get("head") and pr["headRefOid"].startswith(head):
+                head_since = time.monotonic()
+            report |= {"head": pr["headRefOid"], "reads": report["reads"] + 1}
+            if outcome:
+                if outcome[1]["result"] != "passed" or actions_suites(pr) or time.monotonic() - head_since >= SETTLE_SECONDS:
+                    return outcome[0], report | outcome[1]
+                recheck = SETTLE_SECONDS
+                continue
+            grace = head_since + START_GRACE_SECONDS - time.monotonic()
+            if reason := nothing_to_await(pr, goal, head):
+                if grace <= 0:
+                    return NOTHING_TO_AWAIT, report | {"result": reason}
+                recheck = max(min(grace, FALLBACK_SECONDS), 1)
+            elif not attached:
+                recheck = FALLBACK_SECONDS
+            elif signals:
+                recheck = SETTLE_SECONDS
+            else:
+                recheck = STATUS_CONTEXT_SECONDS if goal == "checks" and tally(pr)["pending_statuses"] else None
+    return TIMEOUT, report | {"result": "timeout"}
+
+
+def stop(received, _):
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    sys.exit(128 + received)
+
+
+def utc_time(text):
+    time.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    return text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("goal", choices=EVENTS)
+    parser.add_argument("url", help="https://github.com/OWNER/REPO/pull/NUMBER")
+    parser.add_argument("--head", default="", help="commit that the checks or the review must belong to, the current head by default")
+    parser.add_argument("--after", type=utc_time, help="ignore reviews up to this UTC time, such as 2026-01-31T08:00:00Z")
+    parser.add_argument("--timeout", type=float, default=1500, help="seconds, 1500 by default")
+    options = parser.parse_args()
+    for number in STOP_SIGNALS:
+        signal.signal(number, stop)
+    try:
+        status, report = wait(options.url, options.goal, options.after or "", options.head, options.timeout)
+    except Exception:
+        traceback.print_exc()
+        sys.exit(CRASHED)
+    print(json.dumps(report))
+    sys.exit(status)
+
+
+if __name__ == "__main__":
+    main()
