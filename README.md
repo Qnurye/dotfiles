@@ -166,8 +166,9 @@ every client. Codex cannot start a turn when a command exits, so
 `developer_instructions` in `agents/preferences/codex.json` tells it how to wait
 inside one blocking call. `pr-wait` blocks until the checks of a pull request
 finish, a review arrives or it merges. GitHub pushes those events through
-`gh event listen`, a preview that needs only read access and no webhook. Without
-the preview, `pr-wait` reads the pull request once a minute.
+`gh event listen`, a preview that needs only read access and no webhook. It also
+reads the pull request every five minutes in case an event is lost, and once a
+minute without the preview.
 
 `python3 agents/setup.py --plugins-only` applies the plugin policy to the local
 clients. Claude keeps Worktrunk, Vercel, Cloudflare and Obsidian at their

@@ -39,7 +39,7 @@ CHANGED, ATTACHED, BROKEN, GONE = "changed", "attached", "broken", "gone"
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 SETTLE_SECONDS = 20
 FALLBACK_SECONDS = 60
-STATUS_CONTEXT_SECONDS = 300
+SAFETY_SECONDS = 300
 START_GRACE_SECONDS = 120
 
 
@@ -76,8 +76,7 @@ def tally(pr):
     return {
         "total": sum(row["count"] for row in everything),
         "failures": sum(row["count"] for row in everything if row["state"] in FAILED),
-        "pending_runs": open_suites + sum(row["count"] for row in runs if row["state"] not in SETTLED),
-        "pending_statuses": sum(row["count"] for row in statuses if row["state"] not in SETTLED),
+        "pending": open_suites + sum(row["count"] for row in everything if row["state"] not in SETTLED),
     }
 
 
@@ -105,7 +104,7 @@ def verdict(pr, url, goal, after, head):
         return DONE, {"result": "merged"}
     if goal == "checks" and on_head:
         checks = tally(pr)
-        if checks["total"] and not checks["pending_runs"] and not checks["pending_statuses"]:
+        if checks["total"] and not checks["pending"]:
             failed = latest_failures(url) if checks["failures"] else []
             if not failed and (workflows := unapproved_workflows(pr)):
                 return NOTHING_TO_AWAIT, {"result": "approval_required", "workflows": workflows}
@@ -126,7 +125,7 @@ def nothing_to_await(pr, goal, head):
         return "other_head"
     if goal == "checks":
         checks = tally(pr)
-        if not checks["total"] and not checks["pending_runs"]:
+        if not checks["total"] and not checks["pending"]:
             return "approval_required" if unapproved_workflows(pr) else "no_checks"
     return None
 
@@ -193,7 +192,7 @@ def wait(url, goal, after="", head="", timeout=1500):
     head_since, attached = started, False
     with listener(address[0], goal, timeout) as wake:
         while (left := started + timeout - time.monotonic()) > 0:
-            signals = next_signals(wake, min(left, recheck or left))
+            signals = next_signals(wake, min(left, recheck))
             for received in signals:
                 if received != CHANGED:
                     attached = received == ATTACHED
@@ -226,7 +225,7 @@ def wait(url, goal, after="", head="", timeout=1500):
             elif signals:
                 recheck = SETTLE_SECONDS
             else:
-                recheck = STATUS_CONTEXT_SECONDS if goal == "checks" and tally(pr)["pending_statuses"] else None
+                recheck = SAFETY_SECONDS
     return TIMEOUT, report | {"result": "timeout"}
 
 

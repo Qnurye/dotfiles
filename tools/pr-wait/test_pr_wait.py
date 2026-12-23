@@ -98,10 +98,10 @@ class PrWaitTests(unittest.TestCase):
             time.sleep(0.02)
         self.assertFalse(alive(pid))
 
-    def wait(self, goal="checks", timeout=20, settle=30, fallback=30, grace=30, statuses=30, **options):
+    def wait(self, goal="checks", timeout=20, settle=30, fallback=30, grace=30, safety=30, **options):
         module = load()
         module.SETTLE_SECONDS, module.FALLBACK_SECONDS = settle, fallback
-        module.START_GRACE_SECONDS, module.STATUS_CONTEXT_SECONDS = grace, statuses
+        module.START_GRACE_SECONDS, module.SAFETY_SECONDS = grace, safety
         with mock.patch("sys.stderr"):
             status, report = module.wait(URL, goal, timeout=timeout, **options)
         self.assert_no_listener()
@@ -123,6 +123,12 @@ class PrWaitTests(unittest.TestCase):
         self.scene(RUNNING, RUNNING, PASSED, events=[1])
         self.assertEqual(self.wait(settle=0.2), (0, "passed", "events"))
 
+    def test_lost_event_is_found_by_the_safety_read(self):
+        self.scene(RUNNING, RUNNING, RUNNING, PASSED)
+        self.assertEqual(self.wait(settle=0.1, safety=0.1), (0, "passed", "events"))
+        (self.home / "reads").unlink()
+        self.assertEqual(self.wait(settle=0.1, timeout=1), (8, "timeout", "events"))
+
     def test_account_without_event_streams_falls_back_to_reading(self):
         self.scene(RUNNING, RUNNING, PASSED, disabled=True)
         self.assertEqual(self.wait(fallback=0.2), (0, "passed", "polling"))
@@ -133,7 +139,7 @@ class PrWaitTests(unittest.TestCase):
         self.assertEqual((self.home / "reads").read_text(), "xx")
         (self.home / "reads").unlink()
         self.scene({**PASSED, "statuses": {"PENDING": 1}}, {**PASSED, "statuses": {"PENDING": 1}}, {**PASSED, "statuses": {"ERROR": 1}})
-        self.assertEqual(self.wait(settle=0.1, statuses=0.1), (1, "failed", "events"))
+        self.assertEqual(self.wait(settle=0.1, safety=0.1), (1, "failed", "events"))
 
     def test_checks_of_another_head_do_not_count(self):
         self.scene({**PASSED, "head": "old"}, {**PASSED, "head": "new"}, events=[1])
