@@ -114,6 +114,13 @@ compatibility. Plugins and plugin-provided agents use the client's native
 registry. Claude Markdown agent definitions live in `agents/agents`; Codex uses
 TOML agent definitions.
 
+`agents/hooks/ban-middot.py` keeps the middle dot (U+00B7) out of files, posts
+and messages that agents produce. It reports new occurrences after an edit or
+shell command, denies outbound calls that contain one, and holds the end of a
+turn up to three times until they are gone. Text the user already had, test
+files, vendored code and agent transcripts are left alone. File reading stops
+after five seconds, and a message lists whatever was left unchecked.
+
 Every client runs tools without asking. Questions to the user and plan reviews
 still wait for an answer.
 
@@ -145,6 +152,12 @@ Codex's ACP adapter, and the `codex` function passes the matching flags to the
 CLI. Both run hooks without a trust review, in any repository. The Codex desktop
 app still asks once after a hook changes. Restart a host app after changing
 these variables.
+
+The same file exports `CLAUDE_CODE_DISABLE_*_RM_PROMPT`, which turns off three of
+Claude Code's checks on `rm`. Claude Code offers no switch that works under Lody
+for commands it cannot fully parse, mostly long scripts. Those still reach Lody
+as a request, and `auto-approve.py` answers it at once, so an alert can appear
+for a command that already ran.
 
 `python3 agents/setup.py --plugins-only` applies the plugin policy to the local
 clients. Claude keeps Worktrunk, Vercel, Cloudflare and Obsidian at their

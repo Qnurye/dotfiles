@@ -51,5 +51,45 @@
         "timeout": 5
       }
     ]
+  },
+  "middot-ban": {
+    "PreToolUse": [
+      {
+        "matcher": "^(write_file|edit_file|run_command|run_workflow|call_mcp_tool|mcp_.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" pre",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(write_file|edit_file|run_command|run_workflow)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" post",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" notify",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" stop",
+        "timeout": 30
+      }
+    ]
   }
 }

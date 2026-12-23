@@ -69,6 +69,10 @@ test -e /opt/homebrew/bin/claude; and claude-pin
 test -x $HOME/.local/libexec/claude-code/claude
 and fish_add_path --path --move --prepend $HOME/.local/libexec/claude-code
 
+set -gx CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT 1
+set -gx CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT 1
+set -gx CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT 1
+
 # Codex
 set -gx CODEX_CONFIG '{"bypass_hook_trust":true}'
 set -gx INITIAL_AGENT_MODE agent-full-access

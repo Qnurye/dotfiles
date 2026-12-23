@@ -38,6 +38,16 @@
             "command": "python3 \"$HOME/dotfiles/agents/hooks/clean-comments.py\" pre"
           }
         ]
+      },
+      {
+        "matcher": "^(Bash|apply_patch|mcp__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" pre",
+            "timeout": 20
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -69,6 +79,15 @@
             "type": "command"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" stop",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -89,6 +108,27 @@
           {
             "type": "command",
             "command": "python3 \"$HOME/dotfiles/agents/hooks/clean-comments.py\" post"
+          }
+        ]
+      },
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" post",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/ban-middot.py\" stop",
+            "timeout": 30
           }
         ]
       }

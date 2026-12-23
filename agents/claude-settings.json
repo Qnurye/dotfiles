@@ -77,6 +77,28 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/ban-middot.py\" post",
+            "timeout" : 30,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^(Edit|Write|NotebookEdit|Bash)$"
+      }
+    ],
+    "PostToolUseFailure" : [
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/ban-middot.py\" post",
+            "timeout" : 30,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^(Edit|Write|NotebookEdit|Bash)$"
       }
     ],
     "PreToolUse" : [
@@ -97,6 +119,16 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/ban-middot.py\" pre",
+            "timeout" : 20,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^(Edit|Write|NotebookEdit|Bash|Artifact|SendUserFile|mcp__.*)$"
       },
       {
         "hooks" : [
@@ -145,6 +177,15 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/ban-middot.py\" stop",
+            "timeout" : 30,
+            "type" : "command"
+          }
+        ]
       }
     ],
     "StopFailure" : [
@@ -153,6 +194,17 @@
         "hooks" : [
           {
             "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' error \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop" : [
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/ban-middot.py\" stop",
+            "timeout" : 30,
             "type" : "command"
           }
         ]

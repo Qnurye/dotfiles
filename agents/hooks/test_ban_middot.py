@@ -22,20 +22,33 @@ class MiddotHookTest(unittest.TestCase):
         self.root = base / "work"
         self.temp.mkdir()
         self.root.mkdir()
+        self.home = base / "home"
+        self.home.mkdir()
         self.calls = 0
 
-    def run_hook(self, phase, event):
+    def run_hook(self, phase, event, hook=HOOK):
         result = subprocess.run(
-            [sys.executable, HOOK, phase],
+            [sys.executable, hook, phase],
             input=json.dumps(event),
             capture_output=True,
             text=True,
             cwd=self.root,
-            env={**os.environ, "TMPDIR": str(self.temp)},
+            env=self.environment(),
             check=True,
+            timeout=20,
         )
         self.assertEqual(result.stderr, "")
         return json.loads(result.stdout)
+
+    def hook_with(self, setting, replacement):
+        source = HOOK.read_text()
+        self.assertIn(f"\n{setting}\n", source)
+        changed = self.home / "changed-hook.py"
+        changed.write_text(source.replace(f"\n{setting}\n", f"\n{replacement}\n"))
+        return changed
+
+    def environment(self):
+        return {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home)}
 
     def tool(self, name, tool_input, session="s", **extra):
         self.calls += 1
@@ -58,7 +71,9 @@ class MiddotHookTest(unittest.TestCase):
     def shell(self, command, tool="Bash", **extra):
         event = self.tool(tool, {"command": command}, **extra)
         self.assertEqual(self.run_hook("pre", event), {})
-        subprocess.run(["bash", "-c", command], cwd=self.root, check=True)
+        subprocess.run(
+            ["bash", "-c", command], cwd=self.root, env=self.environment(), check=True
+        )
         return self.feedback(self.run_hook("post", event))
 
     def stop(self, session="s", **extra):
@@ -374,6 +389,8 @@ class MiddotHookTest(unittest.TestCase):
             for n in range(4)
         ]
         self.assertEqual(decisions, ["continue"] * 3 + [None])
+        step = self.run_hook("notify", self.antigravity())["injectSteps"][0]
+        self.assertIn("告诉用户", step["systemMessage"]["systemMessage"])
 
     def test_antigravity_lazy_mcp_call_is_denied(self):
         args = {
@@ -386,6 +403,303 @@ class MiddotHookTest(unittest.TestCase):
         args["Arguments"] = {"payload": "甲乙"}
         allowed = self.run_hook("pre", self.antigravity("call_mcp_tool", args))
         self.assertEqual(allowed, {"decision": "allow"})
+
+    def background(self, command, task, **extra):
+        event = self.tool(
+            "Bash", {"command": command, "run_in_background": True}, **extra
+        )
+        self.run_hook("pre", event)
+        event["tool_response"] = {"backgroundTaskId": task}
+        self.run_hook("post", event)
+
+    def test_editing_around_a_user_dot_keeps_it_the_users(self):
+        page = self.root / "a.html"
+        page.write_text(f"<p>甲 {DOT} 乙</p>\n<b>A</b> {DOT} <i>B</i>\n")
+        kept = f"<p class='x'>甲 {DOT} 乙</p>\n<b>A</b> {DOT} <i>B</i>\n"
+        self.assertEqual(self.write(page, kept), "")
+        added = f"{kept}<b>C</b> {DOT} <i>D</i>\n"
+        self.assertIn(":3", self.write(page, added))
+
+    def test_repeating_a_user_separator_counts_as_new(self):
+        page = self.root / "a.svelte"
+        separator = f"<span>{DOT}</span>\n"
+        page.write_text(separator)
+        self.assertEqual(self.write(page, separator + "<p>x</p>\n"), "")
+        self.assertIn(":2", self.write(page, separator * 2))
+
+    def test_long_single_line_pages(self):
+        rows = "".join(f"<li>第 {n} 项 {DOT} 就绪</li>" for n in range(400))
+        self.assertIn("a.html:1", self.write(self.root / "a.html", f"<ul>{rows}</ul>"))
+        bundle = "x=1;" * 2000 + f'e={{middot:"{DOT}"}};'
+        page = f"<script>{bundle}</script>"
+        self.assertEqual(self.write(self.root / "b.html", page), "")
+
+    def test_shell_spellings_that_never_show_the_rendered_text(self):
+        (self.root / "App.svelte").write_text("<p>{a} | {b}</p>\n")
+        for name, command in {
+            "App.svelte": f"perl -CSD -Mutf8 -pi -e 's/\\|/{DOT}/' App.svelte",
+            "Card.svelte": "python3 -c \"open('Card.svelte','w').write('<p>a \\u00b7 b</p>')\"",
+            "label.ts": f"python3 -c \"open('label.ts','w').write('{DOT}'.join(['a','b']))\"",
+            "data.json": f"python3 -c \"import json;json.dump(['甲{DOT}乙'],open('data.json','w'))\"",
+        }.items():
+            with self.subTest(name):
+                self.assertIn(name, self.shell(command))
+
+    def test_shell_paths_built_from_variables_and_directories(self):
+        (self.home / "Desktop").mkdir()
+        (self.root / "report").mkdir()
+        page = f"echo '<p>甲 {DOT} 乙</p>' >"
+        for name, command in {
+            "Desktop/a.html": f"{page} $HOME/Desktop/a.html",
+            "Desktop/b.html": f'O="$HOME/Desktop"; {page} "${{O}}/b.html"',
+            "temp/c.html": f"{page} ${{TMPDIR:-/tmp}}/c.html",
+            "d.html": f'T=$(mktemp -d "$TMPDIR/tmp.XXXX"); {page} "$T/d.html"',
+            "e f.html": f"{page} e\\ f.html",
+            "report/deep/g.html": f"cd report && mkdir deep && cd deep && {page} g.html",
+        }.items():
+            with self.subTest(name):
+                self.assertIn(name, self.shell(command))
+
+    def test_large_commands_stay_fast(self):
+        for filler in ("a" * 300_000, " " * 100_000, "\n" * 50_000, "a.b/c* " * 30_000):
+            with self.subTest(filler[:7]):
+                command = f"cat > big.html <<'EOF'\n{filler}\n甲 {DOT} 乙\nEOF"
+                event = self.tool("Bash", {"command": command})
+                self.run_hook("pre", event)
+                (self.root / "big.html").write_text(f"{filler}\n甲 {DOT} 乙\n")
+                self.assertIn("big.html", self.feedback(self.run_hook("post", event)))
+                self.stop()
+                (self.root / "big.html").unlink()
+
+    def test_agent_transcripts_are_not_products(self):
+        project = self.home / ".claude/projects/p"
+        (project / "memory").mkdir(parents=True)
+        transcript = project / "a.jsonl"
+        transcript.write_text(f'{{"text": "旧 {DOT} 话"}}\n')
+        command = (
+            f"rg '旧 {DOT} 话' ~/.claude/projects/*/*.jsonl; cd ~/.claude/projects/p"
+            f' && echo \'{{"text": "甲 {DOT} 乙"}}\' >> a.jsonl'
+        )
+        self.assertEqual(self.shell(command), "")
+        self.assertEqual(self.stop(), {})
+        note = f"echo '甲 {DOT} 乙' > ~/.claude/projects/p/memory/note.md"
+        self.assertIn("note.md", self.shell(note))
+
+    def test_slow_reading_does_not_hold_up_parallel_calls(self):
+        reader = self.home / "pdftotext"
+        reader.write_text('#!/bin/sh\ntouch "$HOME/reading"\nsleep 3\n')
+        reader.chmod(0o755)
+        (self.root / "a.pdf").write_bytes(b"%PDF")
+        path = f"{self.home}{os.pathsep}{os.environ['PATH']}"
+        slow = subprocess.Popen(
+            [sys.executable, HOOK, "pre"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            env={**self.environment(), "PATH": path},
+        )
+        event = self.tool("Bash", {"command": "open a.pdf"})
+        slow.stdin.write(json.dumps(event))
+        slow.stdin.close()
+        while not (self.home / "reading").exists():
+            time.sleep(0.02)
+        self.assertEqual(self.shell("echo hi > b.txt"), "")
+        self.assertIsNone(slow.poll())
+        self.assertEqual(json.loads(slow.stdout.read()), {})
+        slow.stdout.close()
+        slow.wait()
+
+    def test_files_beyond_the_time_limit_are_disclosed(self):
+        hurried = self.hook_with("READ_SECONDS = 5", "READ_SECONDS = 0")
+        page = self.root / "old.html"
+        page.write_text(f"<p>用户 {DOT} 原文</p>\n")
+
+        event = self.tool("Bash", {"command": "python3 fix.py old.html"})
+        self.assertEqual(self.run_hook("pre", event, hurried), {})
+        page.write_text(f"<h1>新</h1>\n<p>用户 {DOT} 原文</p>\n")
+        output = self.run_hook("post", event)
+        self.assertEqual(self.feedback(output), "")
+        self.assertIn(str(page), output["systemMessage"])
+
+        command = f"echo '<p>甲 {DOT} 乙</p>' >> old.html"
+        event = self.tool("Bash", {"command": command})
+        self.run_hook("pre", event, hurried)
+        page.write_text(page.read_text() + f"<p>甲 {DOT} 乙</p>\n")
+        self.assertIn("old.html:3", self.feedback(self.run_hook("post", event)))
+
+        output = self.run_hook(
+            "stop", {"session_id": "s", "cwd": str(self.root)}, hurried
+        )
+        self.assertNotIn("decision", output)
+        self.assertIn(str(page), output["systemMessage"])
+        self.assertEqual(self.stop()["decision"], "block")
+
+    def test_incomplete_globs_do_not_blame_the_user(self):
+        for directory in range(40):
+            (self.root / f"d{directory}/s").mkdir(parents=True)
+        pages = [self.root / f"d{n}/s/p.html" for n in range(40)]
+        limits = {
+            "GLOB_LIMIT = 500": "GLOB_LIMIT = 1",
+            "GLOB_SECONDS = 1": "GLOB_SECONDS = 0.000001",
+        }
+        for setting, replacement in limits.items():
+            with self.subTest(setting):
+                for number, page in enumerate(pages):
+                    page.write_text(f"<p>用户{number} {DOT} 原文</p>\n")
+                hook = self.hook_with(setting, replacement)
+                command = f"python3 fix.py */*/*.html && echo '甲 {DOT} 乙'"
+                event = self.tool("Bash", {"command": command}, session=setting)
+                self.assertEqual(self.run_hook("pre", event, hook), {})
+                for page in pages[:3]:
+                    page.write_text(page.read_text() + f"<p>甲 {DOT} 乙</p>\n")
+                output = self.run_hook("post", event)
+                self.assertEqual(self.feedback(output).count("p.html:2"), 3)
+                self.assertNotIn("p.html:1", self.feedback(output))
+                self.assertGreaterEqual(output["systemMessage"].count("p.html"), 2)
+
+    def test_unreadable_directories_do_not_stop_the_check(self):
+        locked = self.root / "data/locked"
+        locked.mkdir(parents=True)
+        self.addCleanup(locked.chmod, 0o755)
+        locked.chmod(0)
+        event = self.tool("Bash", {"command": "python3 make.py data"})
+        self.run_hook("pre", event)
+        (self.root / "data/a.html").write_text(f"<p>甲 {DOT} 乙</p>\n")
+        output = self.run_hook("post", event)
+        self.assertIn("a.html:1", self.feedback(output))
+        self.assertNotIn("systemMessage", output)
+
+    def test_automounted_paths_are_not_probed(self):
+        hosts = " ".join(f"/home/user{n}/a.html /net/h{n}/b" for n in range(300))
+        event = self.tool("Bash", {"command": f"ssh box 'cd /home/user && ls {hosts}'"})
+        started = time.monotonic()
+        self.assertEqual(self.run_hook("pre", event), {})
+        self.assertLess(time.monotonic() - started, 1.5)
+
+    def test_relocated_user_pages_stay_the_users(self):
+        self.git("init", "-q")
+        (self.root / "docs").mkdir()
+        (self.root / "guide").mkdir()
+        (self.root / "docs/a.md").write_text(f"旧 {DOT} 行\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "init")
+        self.assertEqual(self.shell("cp -r docs docs2"), "")
+        self.assertEqual(self.shell("git mv docs/*.md guide/"), "")
+
+    def test_redirected_history_is_not_a_product_but_a_generator_is(self):
+        self.git("init", "-q")
+        (self.root / "a.md").write_text(f"旧 {DOT} 行\n")
+        (self.root / "build.py").write_text(
+            "open('out.html', 'w').write('<p>a ' + chr(183) + ' b</p>')\n"
+        )
+        self.git("add", "-A")
+        self.git("commit", "-qm", "init")
+        (self.root / "a.md").write_text("新\n")
+        self.assertEqual(self.shell("git show HEAD:a.md > old.md"), "")
+        notice = self.shell(f"{sys.executable} build.py && git diff --stat")
+        self.assertIn("out.html", notice)
+
+    def test_background_pages_after_the_first_stop(self):
+        self.background("python3 build.py", "b1")
+        self.background("pnpm dev", "b2")
+        both = [{"id": "b1", "type": "shell"}, {"id": "b2", "type": "shell"}]
+        self.assertEqual(self.stop(background_tasks=both), {})
+        (self.root / "late.html").write_text(f"<p>a {DOT} b</p>")
+        self.shell("wc -c late.html")
+        self.assertIn("late.html", self.stop(background_tasks=both[1:])["reason"])
+
+    def test_dev_server_does_not_claim_what_the_user_saves(self):
+        self.background("pnpm dev", "b")
+        tasks = [{"id": "b", "type": "shell"}]
+        self.assertEqual(self.stop(background_tasks=tasks), {})
+        (self.root / "mine.md").write_text(f"用户 {DOT} 笔记\n")
+        self.assertEqual(self.stop(background_tasks=tasks), {})
+        self.assertEqual(self.stop(background_tasks=[]), {})
+
+    def test_codex_late_report_after_stop(self):
+        event = self.tool("Bash", {"command": "python3 build.py"})
+        self.run_hook("pre", event)
+        self.assertEqual(self.stop(turn_id="t"), {})
+        (self.root / "late.html").write_text(f"<p>a {DOT} b</p>")
+        self.assertIn("late.html", self.feedback(self.run_hook("post", event)))
+
+    def test_parallel_agents_only_answer_for_their_own_shell_files(self):
+        for bystander in ({"session": "other"}, {"agent_id": "two"}):
+            with self.subTest(bystander):
+                idle = self.tool("Bash", {"command": "pnpm test"}, **bystander)
+                self.run_hook("pre", idle)
+                name = f"beside-{next(iter(bystander))}.md"
+                notice = self.shell(f"echo '甲 {DOT} 乙' > {name}", agent_id="one")
+                self.assertIn(name, notice)
+                self.assertEqual(self.run_hook("post", idle), {})
+        self.assertEqual(self.stop("other"), {})
+        self.assertEqual(self.stop(agent_id="two"), {})
+        self.assertEqual(self.stop(agent_id="one")["decision"], "block")
+
+    def test_block_budget_is_kept_per_agent(self):
+        self.write(self.root / "a.md", f"甲 {DOT} 乙\n", agent_id="one")
+        decisions = []
+        for n in range(4):
+            stop = self.stop(agent_id="one", stop_hook_active=n > 0)
+            decisions.append(stop.get("decision"))
+            self.assertEqual(self.stop(agent_id="two"), {})
+        self.assertEqual(decisions, ["block"] * 3 + [None])
+
+    def test_main_agent_waits_for_running_subagents(self):
+        self.write(self.root / "a.md", f"甲 {DOT} 乙\n", agent_id="one")
+        running = [{"id": "one", "type": "subagent"}]
+        self.assertEqual(self.stop(background_tasks=running), {})
+        self.assertEqual(self.stop(background_tasks=[])["decision"], "block")
+
+    def test_outbound_command_forms(self):
+        self.write(self.root / "site/vercel/p.html", f"<p>甲 {DOT} 乙</p>")
+        body = f"甲 {DOT} 乙"
+        denied = (
+            f"gh pr create --title x --body 'use grep {body}'",
+            f"gh -R a/b pr merge 1 --body '{body}'",
+            f"gh api repos/a/b/issues -f body='{body}'",
+            f"sed 's/x/{DOT}/' b.md > c.md; gh pr edit 1 --body-file c.md",
+            "aws s3 sync site s3://b",
+            "op run --env-file=.env -- aws s3 cp site/vercel/p.html s3://b/",
+            "npx -y wrangler@latest pages deploy site",
+            "cd site && vercel deploy --prod",
+        )
+        allowed = (
+            f"gh api repos/a/b --jq '.a + \"{DOT}\" + .b'",
+            f"LC_ALL=C grep -c '{DOT}' b.md; gh pr create --body-file b.md",
+            f"sed 's/ {DOT} /，/' b.md > c.md; gh pr edit 1 --body-file c.md",
+            f"sed -i '' 's/ {DOT} /，/' site/vercel/p.html",
+            "vercel env ls",
+            "wrangler tail",
+            "git add site/vercel/p.html",
+        )
+        for command in denied:
+            with self.subTest(denied=command):
+                event = self.tool("Bash", {"command": command})
+                self.assertNotEqual(self.denial(self.run_hook("pre", event)), "")
+        for command in allowed:
+            with self.subTest(allowed=command):
+                event = self.tool("Bash", {"command": command})
+                self.assertEqual(self.run_hook("pre", event), {})
+
+    def test_less_common_spellings(self):
+        self.assertIn(":1", self.write(self.root / "a.html", "<p>a &middot b</p>"))
+        self.assertIn(":1", self.write(self.root / "a.css", 'p{content:"\\b7"}'))
+        hangul = "<p>&#xB7A0; &#1830;</p>"
+        self.assertEqual(self.write(self.root / "b.html", hangul), "")
+        word = r"const r = /\b7z\b|\b7\d+/"
+        self.assertEqual(self.write(self.root / "b.ts", word), "")
+        event = self.tool("Bash", {"command": "python3 make.py a.xlsx"})
+        self.run_hook("pre", event)
+        with zipfile.ZipFile(self.root / "a.xlsx", "w") as package:
+            sheet = f'<sheets><sheet name="一月 {DOT} 汇总" sheetId="1"/></sheets>'
+            package.writestr("xl/workbook.xml", sheet)
+        self.assertIn("一月", self.feedback(self.run_hook("post", event)))
+
+    def test_grok_subagent_stop(self):
+        self.write(self.root / "a.md", f"甲 {DOT} 乙\n", tool="write", session="g")
+        stop = self.stop("g", agent_id="g", reason="end_turn")
+        self.assertEqual(stop["decision"], "block")
 
     def test_internal_failure_is_visible(self):
         result = subprocess.run(
