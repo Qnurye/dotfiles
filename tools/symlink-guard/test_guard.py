@@ -288,6 +288,25 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.setup.archive / ".claude/rules/pstack-models.md").is_symlink())
         self.assertEqual(source.read_text(), "models")
 
+    def test_codex_rules_folder_link_replaces_the_retired_file_link(self):
+        rules = self.home / ".codex/rules"
+        rules.mkdir(parents=True)
+        (rules / "default.rules").write_text("local\n")
+        (rules / "dotfiles.rules").symlink_to(self.repo / "agents/codex.rules")
+        source = self.repo / "agents/codex-rules"
+        source.mkdir(parents=True)
+        (source / "dotfiles.rules").write_text("shared\n")
+        self.setup.retire_links()
+        watcher = guard.Guard(self.repo, self.home, self.home / "state", settle=0,
+                              links={".codex/rules": "agents/codex-rules"})
+        watcher.scan(now=0)
+        self.assertEqual(watcher.scan(now=1), 0)
+        self.assertTrue(rules.is_symlink())
+        self.assertEqual((rules / "default.rules").read_text(), "local\n")
+        self.assertEqual((rules / "dotfiles.rules").read_text(), "shared\n")
+        self.setup.retire_links()
+        self.assertEqual((rules / "dotfiles.rules").read_text(), "shared\n")
+
     def test_retired_link_path_holding_user_content_is_kept(self):
         rules = self.home / ".claude/rules"
         rules.mkdir(parents=True)

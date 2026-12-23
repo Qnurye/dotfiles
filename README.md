@@ -110,9 +110,31 @@ skills and Codex keeps its system skills in client-owned directories.
 
 Otty uses each client's native hook schema. Antigravity reads
 `~/.gemini/config/hooks.json`. Grok loads its Otty adapter through Claude
-compatibility. Codex hook trust remains local. Plugins and plugin-provided
-agents use the client's native registry. Claude Markdown agent definitions
-live in `agents/agents`; Codex uses TOML agent definitions.
+compatibility. Plugins and plugin-provided agents use the client's native
+registry. Claude Markdown agent definitions live in `agents/agents`; Codex uses
+TOML agent definitions.
+
+Every client runs tools without asking. Questions to the user and plan reviews
+still wait for an answer.
+
+| Client | Setting |
+|--------|---------|
+| Claude Code | `bypassPermissions` in `agents/claude-settings.json`. `agents/hooks/auto-approve.py` covers sessions a host starts in another mode, except plan mode. |
+| Codex | The same hook on `PermissionRequest`, plus the rules in `agents/codex-rules/dotfiles.rules`. |
+| Antigravity | `toolPermission` in `agents/antigravity-settings.json` |
+| Grok | `ui.yolo` in `agents/preferences/grok.json`. A host that sends its own permission mode overrides it. |
+
+`~/.codex/rules` links to the whole `agents/codex-rules` directory because Codex
+ignores a `.rules` file that is itself a symlink. Codex saves its own "always
+allow" answers there in `default.rules`, which Git ignores. The rules for `rm`,
+`sudo`, `env`, `trap` and shell scripts lift Codex's built-in ban on `rm -f`.
+Commands they match run outside the sandbox, including in read-only mode.
+
+`shells/fish/config.fish` exports `CODEX_CONFIG` and `INITIAL_AGENT_MODE` for
+Codex's ACP adapter, and the `codex` function passes the matching flags to the
+CLI. Both run hooks without a trust review, in any repository. The Codex desktop
+app still asks once after a hook changes. Restart a host app after changing
+these variables.
 
 `python3 agents/setup.py --plugins-only` applies the plugin policy to the local
 clients. Claude keeps Worktrunk, Vercel, Cloudflare and Obsidian at their

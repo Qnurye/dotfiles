@@ -20,8 +20,9 @@
     ".claude/settings.json": "agents/claude-settings.json",
     ".claude/agents": "agents/agents",
     ".gemini/config/hooks.json": "agents/antigravity-hooks.json",
+    ".gemini/antigravity-cli/settings.json": "agents/antigravity-settings.json",
     ".codex/hooks.json": "agents/codex-hooks.json",
-    ".codex/rules/dotfiles.rules": "agents/codex.rules"
+    ".codex/rules": "agents/codex-rules"
   },
   "skillRoots": [".agents/skills", ".claude/skills", ".gemini/skills", ".gemini/config/skills"],
   "skills": ["heydeer-pr", "pr", "r2-upload-html"]

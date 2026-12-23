@@ -20,7 +20,10 @@ CODEX_MARKETS = {"openai-bundled", "openai-primary-runtime", "openai-curated-rem
 RETIRED = {"codegraph", "context7"}
 
 
-RETIRED_LINKS = {".claude/rules/pstack-models.md": "agents/pstack/models.md"}
+RETIRED_LINKS = {
+    ".claude/rules/pstack-models.md": "agents/pstack/models.md",
+    ".codex/rules/dotfiles.rules": "agents/codex.rules",
+}
 
 
 OVERLAY_HOOK = "/agents/hooks/session-overlay.py"

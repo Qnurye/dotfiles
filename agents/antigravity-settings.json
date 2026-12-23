@@ -1,0 +1,7 @@
+{
+  "allowNonWorkspaceAccess": true,
+  "toolPermission": "always-proceed",
+  "trustedWorkspaces": [
+    "/Users/qnurye"
+  ]
+}

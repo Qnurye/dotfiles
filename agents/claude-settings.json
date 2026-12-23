@@ -48,6 +48,15 @@
             "type" : "command"
           }
         ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/auto-approve.py\"",
+            "timeout" : 10,
+            "type" : "command"
+          }
+        ]
       }
     ],
     "PostToolUse" : [
@@ -85,6 +94,15 @@
         "hooks" : [
           {
             "command" : "OTTY_CLI='\/Applications\/Otty.app\/Contents\/MacOS\/otty-cli' '\/Applications\/Otty.app\/Contents\/Resources\/agent-integration\/claude\/otty-hook.sh' processing \"$PPID\"",
+            "type" : "command"
+          }
+        ]
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "python3 \"$HOME\/dotfiles\/agents\/hooks\/auto-approve.py\"",
+            "timeout" : 10,
             "type" : "command"
           }
         ]
