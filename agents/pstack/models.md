@@ -8,25 +8,25 @@
 {
   "roles": {
     "feature, refactoring": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "bug-fix": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "perf-issue": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "hillclimb": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "judgment and prose": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "swarm workers": [
-      "claude-opus-5-5"
+      "claude-opus-5-6"
     ],
     "arena runners": [
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "gpt-6.2-sol",
       "gemini-4-neon-xhigh",
       "grok-4.7"
@@ -34,21 +34,21 @@
     "arena cross-judge pool": [
       "gpt-6.2-sol",
       "gemini-4-neon-xhigh",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "grok-4.7"
     ],
     "interrogate reviewers": [
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "gpt-6.2-sol",
       "gemini-4-neon-xhigh",
       "grok-4.7"
     ]
   },
   "commands": {
-    "claude-opus-5-5": [
+    "claude-opus-5-6": [
       "claude",
       "--model",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "--effort",
       "xhigh",
       "--dangerously-skip-permissions",

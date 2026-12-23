@@ -164,6 +164,9 @@
   "modelSettings" : {
     "claude-opus-5-5" : {
       "effortLevel" : "xhigh"
+    },
+    "claude-opus-5-6" : {
+      "effortLevel" : "xhigh"
     }
   },
   "permissions" : {
