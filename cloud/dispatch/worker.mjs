@@ -133,9 +133,13 @@ export async function fire(env, ref, attempt, send = fetch) {
     const status = response.status
     if (status === 200) {
       const data = await response.json()
-      if (data.type === "routine_fire" && /^session_[A-Za-z0-9_-]+$/.test(data.claude_code_session_id)) {
-        return { state: "started", session: data.claude_code_session_id }
+      const id = data?.claude_code_session_id
+      const link = /^https:\/\/claude\.ai\/code\/((?:session|cse)_[A-Za-z0-9_-]+)(?:[?#].*)?$/.exec(data?.claude_code_session_url)
+      if (typeof id === "string" && /^(?:session|cse)_[A-Za-z0-9_-]+$/.test(id)) {
+        return { state: "started", session: id }
       }
+      if (link) return { state: "started", session: link[1] }
+      if (data?.type === "routine_fire" && typeof id === "string" && id.trim()) return { state: "started" }
       return { state: "uncertain", status }
     }
     if (attempt < 4 && [429, 500, 503].includes(status)) {
@@ -190,6 +194,7 @@ export class Delivery {
         await tx.setAlarm(expires)
       }
     })
-    console.log(JSON.stringify({ kind: job.ref.kind, number: job.ref.number, attempts, state: result.state, status: result.status }))
+    const format = result.session?.split("_", 1)[0]
+    console.log(JSON.stringify({ kind: job.ref.kind, number: job.ref.number, attempts, state: result.state, status: result.status, format }))
   }
 }

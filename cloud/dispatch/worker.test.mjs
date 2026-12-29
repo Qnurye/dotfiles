@@ -105,6 +105,17 @@ test("send one scoped API request and never redirect a credential", async () => 
   }
 })
 
+test("recognize hosted session IDs and canonical URLs without depending on a single prefix", async () => {
+  const result = data => fire(config, reference, 1, async () => Response.json(data))
+  const internal = await result({ type: "routine_fire", claude_code_session_id: "cse_1234" })
+  assert.deepEqual(internal, { state: "started", session: "cse_1234" })
+  const link = await result({ claude_code_session_url: "https://claude.ai/code/session_1234" })
+  assert.deepEqual(link, { state: "started", session: "session_1234" })
+  assert.equal((await result({ type: "routine_fire", claude_code_session_id: "opaque-id" })).state, "started")
+  assert.equal((await result({ claude_code_session_url: "https://example.org/code/session_1234" })).state, "uncertain")
+  assert.equal((await result({ type: "routine_fire" })).state, "uncertain")
+})
+
 test("back off on explicit retriable errors and do not blindly replay uncertain results", async () => {
   const attempt = (status, count, headers) => fire(config, reference, count, async () => new Response(null, { status, headers }))
   assert.equal((await attempt(429, 1, { "Retry-After": "3600" })).delay, 3_600_000)
