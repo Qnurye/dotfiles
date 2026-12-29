@@ -38,6 +38,8 @@ class DeployTest(unittest.TestCase):
     def run_command(self, *args, body=None, environment=None):
         self.assertNotIn(self.credential, " ".join(args))
         if args[:2] == ("op", "read"):
+            if args[2].endswith("-dispatch/password"):
+                return "x" * 48
             return "example-credential"
         if args[:2] == ("op", "item"):
             return json.dumps(
@@ -49,6 +51,7 @@ class DeployTest(unittest.TestCase):
             self.bindings.update(body)
         else:
             self.assertEqual(args[:2], ("wrangler", "deploy"))
+            self.assertIn("OPEN_PULLS:[[5,2]]", args)
             self.name = args[args.index("--name") + 1]
 
     def cloudflare(self, _, endpoint):
@@ -63,6 +66,7 @@ class DeployTest(unittest.TestCase):
                 "bindings": [
                     {"name": "REPOSITORY_ID", "text": "13"},
                     {"name": "OWNER_ID", "text": "71"},
+                    *[{"name": key} for key in self.bindings],
                 ]
             }
         if endpoint.endswith("/secrets"):
@@ -75,6 +79,24 @@ class DeployTest(unittest.TestCase):
             return OWNER
         if path == "repos/example/demo":
             return REPO
+        if path.endswith("/pulls?state=open&per_page=100"):
+            return [
+                {
+                    "number": 5,
+                    "head": {"ref": "claude/issue-2", "repo": REPO},
+                    "user": OWNER,
+                },
+                {
+                    "number": 6,
+                    "head": {"ref": "claude/issue-3", "repo": {"id": 44}},
+                    "user": OWNER,
+                },
+                {
+                    "number": 7,
+                    "head": {"ref": "unrelated", "repo": REPO},
+                    "user": OWNER,
+                },
+            ]
         if path.endswith("/hooks?per_page=100"):
             return [self.hook] if self.hook else []
         if path.endswith("/pings"):
@@ -102,8 +124,15 @@ class DeployTest(unittest.TestCase):
         self.assertTrue(self.hook["active"])
         self.assertEqual(
             self.uploads[1],
-            {"FIRE_URL": self.config["fire_url"], "FIRE_TOKEN": self.config["token"]},
+            {
+                "FIRE_URL": self.config["fire_url"],
+                "FIRE_TOKEN": self.config["token"],
+                "INBOX_TOKEN": "x" * 48,
+            },
         )
+        self.assertIn("pull_request", self.hook["events"])
+        deploy.deploy("example/demo", None, False, code_only=True)
+        self.assertEqual(len(self.uploads), 2)
         with self.assertRaises(SystemExit):
             deploy.deploy("example/demo", None, True)
         self.assertTrue(self.hook["active"])

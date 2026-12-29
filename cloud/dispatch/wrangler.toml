@@ -12,3 +12,11 @@ class_name = "Delivery"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Delivery"]
+
+[[durable_objects.bindings]]
+name = "BRANCHES"
+class_name = "RepositoryInbox"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RepositoryInbox"]

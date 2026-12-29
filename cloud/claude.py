@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 RAW = "https://raw.githubusercontent.com/Qnurye/dotfiles"
+INBOX_DIGEST = "dc4898418bb223032196a6d1a4d3f61e7a1a755a0a26aa719e0410c8eabba705"
 HOOKS = {
     "ban-middot": "cdde2e3e7acd37c4538906da93d77614cfef450a67269bbd9744bc3e923e24f8",
     "clean-comments": "8077dceedc789241eb82a6b89d3182a035e185d01e6b9baddd91284f13c824e9",
@@ -229,12 +230,38 @@ def quality(event, cache, runtime, state):
     return output
 
 
-def run(event, cache, revision):
+def inbox_handler(runtime, revision, startup):
+    path = runtime / "inbox.py"
+    if startup and not path.exists():
+        data = download(f"{RAW}/{revision}/cloud/inbox.py")
+        if digest(data) != INBOX_DIGEST:
+            raise ValueError("Unexpected inbox code")
+        write(path, data)
+    if digest(path.read_bytes()) != INBOX_DIGEST:
+        raise ValueError("Invalid inbox code")
+    return runpy.run_path(str(path))["handle"]
+
+
+def run(event, cache, revision, inbox_url=None):
     session = event["session_id"]
     if not session:
         raise ValueError("Missing session ID")
     runtime = cache / revision
     state = runtime / "sessions" / (digest(session.encode()) + ".toml")
-    if event["hook_event_name"] == "SessionStart":
-        return start(event, cache, runtime, state, revision)
-    return quality(event, cache, runtime, state)
+    kind = event["hook_event_name"]
+    startup = kind == "SessionStart"
+    handle = inbox_handler(runtime, revision, startup) if inbox_url else None
+    mailbox = state.with_suffix(".inbox")
+    if kind == "PreToolUse" and handle:
+        gate = handle(event, {}, mailbox, inbox_url)
+        if gate:
+            return gate
+    if startup:
+        output = start(event, cache, runtime, state, revision)
+    elif kind in PHASES:
+        output = quality(event, cache, runtime, state)
+    else:
+        output = {}
+    if not handle or kind == "PreToolUse":
+        return output
+    return handle(event, output, mailbox, inbox_url)

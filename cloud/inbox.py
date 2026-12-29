@@ -1,0 +1,204 @@
+import fcntl
+import json
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+END_EVENTS = {"StopFailure", "Interrupt", "SessionEnd"}
+MUTATIONS = {"Bash", "Edit", "Write", "NotebookEdit", "Agent", "Task"}
+PUBLISH = re.compile(
+    r"\bgit\b[^\n;|&]*\bpush\b|\bgh\s+(?:pr|issue)\b|\bgh\s+api\b[^\n]*\s(?:-X|--method|-f|-F|--field|--input|--raw-field)"
+)
+REVOKED = "This branch is closed or owned by another cloud run. Do not write or publish anything. End this run."
+
+
+class InboxUnavailable(RuntimeError):
+    pass
+
+
+def request(url, session, action, seen):
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+/v1/session", url):
+        raise ValueError("Invalid inbox endpoint")
+    body = json.dumps({"session": session, "action": action, "seen": seen}).encode()
+    req = Request(
+        url,
+        body,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "cloud-inbox/1.0",
+            "Cache-Control": "no-store",
+        },
+    )
+    with urlopen(req, timeout=23 if action == "attach" else 5) as response:
+        if response.geturl() != url:
+            raise InboxUnavailable("Inbox redirect")
+        result = json.loads(response.read(32 * 1024))
+    if not isinstance(result, dict):
+        raise InboxUnavailable("Invalid reply")
+    return result
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+        json.dump(data, stream)
+    Path(stream.name).replace(path)
+
+
+def deny(message):
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": message,
+        }
+    }
+
+
+def context(output, kind, message):
+    details = output.setdefault("hookSpecificOutput", {"hookEventName": kind})
+    details["additionalContext"] = "\n\n".join(
+        filter(None, [details.get("additionalContext"), message])
+    )
+    return output
+
+
+def instructions(refs, more):
+    clean = []
+    for ref in refs:
+        if not isinstance(ref, dict) or ref.get("kind") not in {
+            "issue",
+            "comment",
+            "review_comment",
+        }:
+            raise InboxUnavailable("Invalid reference")
+        if any(type(ref.get(k)) is not int or ref[k] < 1 for k in ("number", "id")):
+            raise InboxUnavailable("Invalid reference ID")
+        clean.append({k: ref[k] for k in ("kind", "number", "id")})
+    message = (
+        "GitHub inbox for this cloud task. Resolve these references via gh api now. "
+        "Apply the same owner and repository checks as for routine-fire-payload. "
+        "Read all verified requests in chronological order. Later corrections override earlier directions. "
+        "Cancel superseded work before continuing, reconcile your changes and rerun checks. "
+        "Do not run another session or repeat an item already handled. "
+    )
+    if more:
+        message += (
+            "More references are waiting. Do not publish until the inbox is clear. "
+        )
+    return message + json.dumps(clean, separators=(",", ":"))
+
+
+def handle(event, output, path, url):
+    kind = event["hook_event_name"]
+    if kind == "SubagentStop" or (kind == "Stop" and output.get("decision") == "block"):
+        return output
+    child = bool(event.get("agent_id"))
+    tool = event.get("tool_name", "")
+    command = str(event.get("tool_input", {}).get("command", ""))
+    mutation = tool in MUTATIONS or tool.startswith("mcp__")
+    if child and kind != "PreToolUse":
+        return output
+    if kind == "PreToolUse" and not mutation:
+        return output
+    session = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID", "")
+    if not re.fullmatch(r"(?:session|cse)_[A-Za-z0-9_-]+", session):
+        raise InboxUnavailable("Missing hosted session identifier")
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(path.read_text()) if path.is_file() else {}
+        if state and state.get("session") != session:
+            raise InboxUnavailable("Session changed")
+        if state.get("state") == "unmanaged" and kind != "SessionStart":
+            if kind == "UserPromptSubmit" and "routine-fire-payload" in event.get(
+                "prompt", ""
+            ):
+                return {
+                    "decision": "block",
+                    "reason": "Unregistered GitHub dispatch. Check the Worker before retrying.",
+                }
+            return output
+        if state.get("state") in {"finished", "revoked"}:
+            return deny(REVOKED) if kind == "PreToolUse" else output
+        if child and (tool.startswith("mcp__") or PUBLISH.search(command)):
+            return deny("Leave publishing to the main session.")
+        if kind in END_EVENTS and not state:
+            return output
+        if kind != "SessionStart" and not state:
+            raise InboxUnavailable("Inbox not initialized")
+        if (
+            kind in {"PostToolUse", "PostToolUseFailure"}
+            and time.time() - state.get("read_at", 0) < 2
+        ):
+            return output
+        action = {
+            "SessionStart": "attach",
+            "PreToolUse": "check",
+            "Stop": "finish",
+        }.get(kind, "read")
+        if kind in END_EVENTS:
+            action = "abort"
+        seen = state.get("seen", 0)
+        result = request(url, session, action, seen)
+        status = result.get("state")
+        if status == "unmanaged" and (
+            action != "attach" or state.get("state") == "active"
+        ):
+            raise InboxUnavailable("Missing lease")
+        if status not in {"active", "unmanaged", "revoked", "finished"}:
+            raise InboxUnavailable("Cannot establish ownership")
+        if status == "finished" and action != "finish":
+            raise InboxUnavailable("Unexpected completion")
+        if status != "active":
+            save(path, {"session": session, "state": status})
+            if status == "revoked":
+                if kind == "PreToolUse":
+                    return deny(REVOKED)
+                if kind == "SessionStart":
+                    return context(output, kind, REVOKED)
+            return output
+        refs = result["refs"]
+        cursor = result["cursor"]
+        if (
+            not isinstance(refs, list)
+            or type(cursor) is not int
+            or cursor < seen
+            or bool(refs) != (cursor > seen)
+        ):
+            raise InboxUnavailable("Invalid inbox cursor")
+        if child:
+            return (
+                deny("New steering arrived. Defer changes to the main session.")
+                if refs
+                else output
+            )
+        message = instructions(refs, result.get("more")) if refs else ""
+        if kind == "PreToolUse":
+            if not refs:
+                return output
+            state["read_at"] = 0
+            save(path, state)
+            if tool == "Bash" and re.fullmatch(
+                r"\s*gh\s+api\s+/?repos/[a-zA-Z0-9_./-]+\s*", command
+            ):
+                return output
+            return deny(
+                message
+                + " Start with a plain gh api repos/OWNER/REPO/... read without pipes or flags."
+            )
+        save(
+            path,
+            {
+                "state": "active",
+                "session": session,
+                "seen": cursor,
+                "read_at": time.time(),
+            },
+        )
+        if not refs:
+            return output
+        if kind == "Stop":
+            return {"decision": "block", "reason": message}
+        return context(output, kind, message)

@@ -6,12 +6,13 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EVENTS = ["issues", "issue_comment", "pull_request_review_comment"]
+EVENTS = ["issues", "pull_request", "issue_comment", "pull_request_review_comment"]
 FIRE = re.compile(
     r"https://api\.anthropic\.com/v1/claude_code/routines/trig_[A-Za-z0-9_-]+/fire"
 )
@@ -124,7 +125,22 @@ def verify_ping(hook_path):
         raise SystemExit("Unexpected response to the signed GitHub ping")
 
 
-def deploy(repo_name, item, prepare):
+def active_branches(repo):
+    pulls = github(f"repos/{repo['full_name']}/pulls?state=open&per_page=100")
+    branches = []
+    for pull in pulls:
+        head = pull["head"]
+        match = re.fullmatch(r"claude/issue-([1-9]\d*)", head["ref"])
+        if (
+            match
+            and (head.get("repo") or {}).get("id") == repo["id"]
+            and pull["user"]["id"] == repo["owner"]["id"]
+        ):
+            branches.append([pull["number"], int(match[1])])
+    return json.dumps(branches, separators=(",", ":"))
+
+
+def deploy(repo_name, item, prepare, code_only=False):
     if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repo_name):
         raise SystemExit("Expected owner/repository")
     repo = github(f"repos/{repo_name}")
@@ -141,7 +157,7 @@ def deploy(repo_name, item, prepare):
         or repo["full_name"].lower() != repo_name.lower()
     ):
         raise SystemExit("Check the repository and enable issues")
-    bindings = {} if prepare else routine(item or repo["name"] + "-claude")
+    bindings = {} if prepare or code_only else routine(item or repo["name"] + "-claude")
     token = command("op", "read", "op://Personal/cloudflare manage workers/credential")
     accounts = cloudflare(token, "accounts")
     if len(accounts) != 1:
@@ -170,6 +186,7 @@ def deploy(repo_name, item, prepare):
     if hook and not hook["active"] and not prepare:
         verify_ping(f"{hook_path}/{hook['id']}")
     script_path = prefix + "scripts/" + name
+    saved = {}
     if present:
         settings = cloudflare(token, script_path + "/settings")
         saved = {b["name"]: b.get("text") for b in settings["bindings"]}
@@ -179,6 +196,23 @@ def deploy(repo_name, item, prepare):
             raise SystemExit("Existing Worker belongs to another deployment")
     if not hook:
         bindings["WEBHOOK_SECRET"] = secrets.token_hex(32)
+    if code_only and (
+        not hook
+        or not hook["active"]
+        or not {"FIRE_URL", "FIRE_TOKEN", "WEBHOOK_SECRET"}.issubset(saved)
+    ):
+        raise SystemExit(
+            "Code-only deploy requires an active webhook and existing trigger credentials"
+        )
+    if not prepare and (not code_only or "INBOX_TOKEN" not in saved):
+        key = command("op", "read", f"op://Personal/{repo['name']}-dispatch/password")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", key):
+            raise SystemExit(
+                "Expected a dedicated inbox credential with at least 32 characters"
+            )
+        bindings["INBOX_TOKEN"] = key
+    since = saved.get("INBOX_SINCE") or str(int(time.time() * 1000))
+    branches = active_branches(repo)
     with tempfile.TemporaryDirectory() as temp:
         env = {
             **os.environ,
@@ -198,6 +232,10 @@ def deploy(repo_name, item, prepare):
             f"OWNER_ID:{owner['id']}",
             "--var",
             f"REPOSITORY_ID:{repo['id']}",
+            "--var",
+            f"INBOX_SINCE:{since}",
+            "--var",
+            f"OPEN_PULLS:{branches}",
             environment=env,
         )
         print(f"Deployed {name}", flush=True)
@@ -212,7 +250,12 @@ def deploy(repo_name, item, prepare):
                 environment=env,
             )
     names = {s["name"] for s in cloudflare(token, script_path + "/secrets")}
-    if not names.issuperset({"WEBHOOK_SECRET", *bindings}):
+    expected = (
+        {"WEBHOOK_SECRET"}
+        if prepare
+        else {"WEBHOOK_SECRET", "FIRE_TOKEN", "FIRE_URL", "INBOX_TOKEN"}
+    )
+    if not names.issuperset(expected):
         raise SystemExit("Incomplete Worker secrets")
     print("Worker secrets verified by name", flush=True)
     payload = {"active": not prepare, "events": EVENTS}
@@ -237,6 +280,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("repository")
     parser.add_argument("--item")
-    parser.add_argument("--prepare", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true")
+    mode.add_argument("--code-only", action="store_true")
     args = parser.parse_args()
-    deploy(args.repository, args.item, args.prepare)
+    deploy(args.repository, args.item, args.prepare, args.code_only)

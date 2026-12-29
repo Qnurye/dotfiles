@@ -1,3 +1,5 @@
+import { Branches } from "./inbox.mjs"
+
 const retention = 7 * 24 * 60 * 60 * 1000
 const maxBody = 1024 * 1024
 const encoder = new TextEncoder()
@@ -55,6 +57,50 @@ export function eventReference(event, payload, env, now = Date.now()) {
   return { kind, number: target.number, id: origin.id }
 }
 
+export function branchBinding(event, payload, env) {
+  if (!inScope(payload?.repository, env)) return
+  if (event === "issues" && ["closed", "reopened"].includes(payload.action)) {
+    const issue = payload.issue
+    const changed = Date.parse(issue?.updated_at)
+    if (validId(issue?.number) && belongsToOwner(issue.user, env) && Number.isFinite(changed)) {
+      return { issue: issue.number, changed, closed: issue.state === "closed" }
+    }
+  }
+  if (event !== "pull_request" && event !== "pull_request_review_comment") return
+  if (event === "pull_request" && !["opened", "closed", "reopened", "synchronize"].includes(payload.action)) return
+  const pr = payload.pull_request
+  if (pr?.head?.repo?.id !== payload.repository.id || !validId(pr.number) || !belongsToOwner(pr.user, env)) return
+  const match = /^claude\/issue-([1-9]\d*)$/.exec(pr.head.ref)
+  const issue = Number(match?.[1])
+  const changed = Date.parse(pr.updated_at)
+  if (!validId(issue) || !Number.isFinite(changed)) return
+  return { issue, pr: pr.number, changed, closed: pr.state === "closed" }
+}
+
+function inbox(env, action, data) {
+  const object = env.BRANCHES.get(env.BRANCHES.idFromName(env.REPOSITORY_ID))
+  return object.fetch("https://inbox.internal/" + action, { method: "POST", body: JSON.stringify(data) })
+}
+
+async function sessionRequest(request, env) {
+  if (request.method !== "POST") return reply(405, "method_not_allowed")
+  if (!env.INBOX_TOKEN || !env.BRANCHES) return reply(503, "unconfigured")
+  const actual = encoder.encode(request.headers.get("authorization") || "")
+  const expected = encoder.encode("Bearer " + env.INBOX_TOKEN)
+  if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) return reply(401, "unauthorized")
+  const body = await bodyBytes(request)
+  if (!body || body.byteLength > 1024) return reply(400, "invalid")
+  let input
+  try {
+    input = JSON.parse(new TextDecoder().decode(body))
+  } catch {
+    return reply(400, "invalid")
+  }
+  if (!input || typeof input.session !== "string" || typeof input.action !== "string" ||
+      !Number.isSafeInteger(input.seen)) return reply(400, "invalid")
+  return inbox(env, "session", { session: input.session, action: input.action, seen: input.seen })
+}
+
 async function validSignature(secret, signature, body) {
   if (!/^sha256=[a-f0-9]{64}$/.test(signature)) return false
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret),
@@ -83,6 +129,7 @@ async function bodyBytes(request) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === "/v1/session") return sessionRequest(request, env)
     if (new URL(request.url).pathname !== "/github") return reply(404, "not_found")
     if (request.method !== "POST") return reply(405, "method_not_allowed")
     if (!env.WEBHOOK_SECRET || !env.OWNER_ID || !env.REPOSITORY_ID) return reply(503, "unconfigured")
@@ -101,6 +148,19 @@ export default {
     if (!inScope(payload?.repository, env)) return reply(403, "out_of_scope")
     if (event === "ping") return reply(200, "pong")
     const ref = eventReference(event, payload, env)
+    if (env.BRANCHES && env.INBOX_TOKEN) {
+      const binding = branchBinding(event, payload, env)
+      if (!ref && !binding) return reply(200, "ignored")
+      if (!fireEndpoint.test(env.FIRE_URL) || !env.FIRE_TOKEN) return reply(503, "unconfigured")
+      const created = Date.parse((payload.comment ?? payload.issue)?.created_at)
+      if (ref && created < Number(env.INBOX_SINCE)) {
+        const key = [env.REPOSITORY_ID, ref.kind, ref.id].join(":")
+        const old = env.DELIVERIES.get(env.DELIVERIES.idFromName(key))
+        const prior = await old.fetch("https://delivery.internal/legacy")
+        if (prior.status === 200) return prior
+      }
+      return inbox(env, "github", { ref, binding, created })
+    }
     if (!ref) return reply(200, "ignored")
     if (!fireEndpoint.test(env.FIRE_URL) || !env.FIRE_TOKEN) return reply(503, "unconfigured")
     const name = [env.REPOSITORY_ID, ref.kind, ref.id].join(":")
@@ -159,6 +219,10 @@ export class Delivery {
   }
 
   async fetch(request) {
+    if (request.url && new URL(request.url).pathname === "/legacy") {
+      const existing = await this.storage.get("delivery")
+      return existing ? reply(200, "duplicate") : reply(404, "absent")
+    }
     const ref = await request.json()
     const state = await this.storage.transaction(async tx => {
       const current = await tx.get("delivery")
@@ -196,5 +260,61 @@ export class Delivery {
     })
     const format = result.session?.split("_", 1)[0]
     console.log(JSON.stringify({ kind: job.ref.kind, number: job.ref.number, attempts, state: result.state, status: result.status, format }))
+  }
+}
+
+export class RepositoryInbox {
+  constructor(ctx, env) {
+    this.storage = ctx.storage
+    this.env = env
+    this.launches = new Set()
+    this.queue = new Branches(ctx.storage.sql)
+    for (const [pr, issue] of JSON.parse(env.OPEN_PULLS || "[]")) {
+      if (validId(issue) && validId(pr) && !this.queue.branch(issue)) {
+        this.queue.bind({ issue, pr, changed: 0, closed: false }, Date.now())
+      }
+    }
+  }
+
+  async schedule() {
+    const deadline = this.queue.next()
+    if (deadline === null) await this.storage.deleteAlarm()
+    else await this.storage.setAlarm(deadline)
+  }
+
+  async fetch(request) {
+    const payload = await request.json()
+    const isSession = new URL(request.url).pathname === "/session"
+    const process = () => this.storage.transactionSync(() => isSession
+      ? this.queue.session(payload, Date.now())
+      : { state: this.queue.receive(payload, Date.now()) })
+    let result = process()
+    if (result.state === "starting" && this.launches.size) {
+      await Promise.allSettled(this.launches)
+      result = process()
+    }
+    if (!isSession || result.state === "finished" || result.state === "revoked") await this.schedule()
+    if (isSession && (payload.action === "attach" || payload.action === "finish" || result.refs?.length)) {
+      console.log(JSON.stringify({ action: payload.action, state: result.state, count: result.refs?.length }))
+    }
+    const status = ["accepted", "batched", "steering", "awaiting_pr"].includes(result.state) ? 202 : 200
+    return Response.json(result, { status, headers: { "Cache-Control": "no-store" } })
+  }
+
+  async launch(job) {
+    const result = await fire(this.env, job.ref, job.attempt)
+    const state = this.storage.transactionSync(() => this.queue.settle(job, result, Date.now()))
+    console.log(JSON.stringify({ kind: job.ref.kind, number: job.ref.number, state, status: result.status, attempt: job.attempt }))
+    await this.schedule()
+  }
+
+  async alarm() {
+    const jobs = this.storage.transactionSync(() => this.queue.reserve(Date.now()))
+    await this.schedule()
+    await Promise.all(jobs.map(job => {
+      const task = this.launch(job)
+      this.launches.add(task)
+      return task.finally(() => this.launches.delete(task))
+    }))
   }
 }
