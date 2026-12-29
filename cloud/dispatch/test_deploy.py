@@ -51,7 +51,7 @@ class DeployTest(unittest.TestCase):
             self.bindings.update(body)
         else:
             self.assertEqual(args[:2], ("wrangler", "deploy"))
-            self.assertIn("OPEN_PULLS:[[5,2]]", args)
+            self.assertIn('OPEN_PULLS:[[5,2,"claude/issue-2"]]', args)
             self.name = args[args.index("--name") + 1]
 
     def cloudflare(self, _, endpoint):

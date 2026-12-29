@@ -107,9 +107,9 @@ test("separate branches launch independently and never read one another's tasks"
 
 test("lost or aborted sessions cannot refresh a newer lease or publish after expiry", t => {
   const q = fixture(t)
-  q.bind(binding, start)
   receive(q, issue)
   const original = launch(q)
+  q.bind(binding, start)
   receive(q, comment)
   const after = start + 31 * 60_000
   assert.deepEqual(q.reserve(after), [])
@@ -121,6 +121,8 @@ test("lost or aborted sessions cannot refresh a newer lease or publish after exp
   assert.equal(action(q, "abort", next.cursor, after + 6_000, "cse_other").state, "revoked")
   assert.equal(q.branch(11).phase, "paused")
   assert.equal(q.reserve(after + 61_000).length, 0)
+  assert.equal(q.branch(43).phase, "paused")
+  assert.equal(receive(q, review, after + 65_000), "accepted")
 })
 
 test("closing a PR revokes the lease, even if the API response comes later", t => {
@@ -168,11 +170,11 @@ test("a batch that never attached cannot consume more launches and ages out", t 
   const [job] = q.reserve(start + 4_000)
   q.settle(job, { state: "started", session }, start + 4_001)
   q.reserve(start + 31 * 60_000)
-  assert.equal(q.branch(11).phase, "paused")
+  assert.equal(q.branch(43).phase, "paused")
   assert.deepEqual(q.reserve(start + 32 * 60_000), [])
   assert.equal(q.next(), start + 7 * 86_400_000)
   q.reserve(start + 8 * 86_400_000)
-  assert.equal(q.pending(11), undefined)
+  assert.equal(q.pending(43), undefined)
   assert.equal(q.next(), null)
 })
 
@@ -199,8 +201,89 @@ test("PR mapping only accepts signed repository identity, owner and generated he
   const head = { repo: { id: 34 }, ref: "claude/issue-11" }
   const pr = { head, number: 43, user: owner, state: "open", updated_at: new Date(start).toISOString() }
   const bind = change => branchBinding("pull_request", { action: "opened", repository, pull_request: { ...pr, ...change } }, env)
-  assert.deepEqual(bind({}), binding)
+  assert.deepEqual(bind({}), { ...binding, head: "claude/issue-11", reopen: false })
+  assert.equal(bind({ head: { ...head, ref: "claude/issue-11-571" } }).issue, 11)
   assert.equal(bind({ head: { ...head, repo: { id: 53 } } }), undefined)
   assert.equal(bind({ head: { ...head, ref: "main" } }), undefined)
   assert.equal(bind({ user: { ...owner, id: 52 } }), undefined)
+})
+
+function discuss(q, id, confirmation = false, now = start + id) {
+  return q.receive({ ref: { kind: "comment", number: 11, id }, created: now, discussion: true, confirmation }, now)
+}
+
+test("a proposal can authorize one short reply in that discussion only", t => {
+  const q = fixture(t)
+  const proposal = { number: 11, id: 101, created: start, offer: true }
+  q.receive({ proposal }, start)
+  assert.equal(discuss(q, 102, true), "accepted")
+  assert.equal(discuss(q, 102, true), "duplicate")
+  const initial = launch(q, start + 5000)
+  assert.deepEqual(initial.targets, [{ number: 11, trigger: 102, proposal: 101, head: "claude/issue-11-102" }])
+  assert.equal(q.receive({ proposal }, start), "ignored")
+  assert.equal(discuss(q, 103, true, start + 5500), "steering")
+  assert.deepEqual(action(q, "read", initial.cursor, start + 6000).targets, [])
+})
+
+test("wrong thread, changed, superseded or stale offers cannot confirm an implementation", t => {
+  for (const variant of ["wrong", "edited", "superseded", "stale", "missing"]) {
+    const q = fixture(t)
+    const proposal = { number: variant === "wrong" ? 9 : 11, id: 101, created: start, offer: true }
+    if (variant !== "missing") q.note(proposal)
+    if (variant === "edited") q.note({ ...proposal, offer: false })
+    if (variant === "superseded") discuss(q, 102)
+    const now = start + (variant === "stale" ? 8 * 86_400_000 : 500)
+    discuss(q, 103, true, now)
+    assert.deepEqual(launch(q, now + 5000).targets, [], variant)
+  }
+})
+
+test("one discussion survives several PRs and each branch has its own queue", t => {
+  const q = fixture(t)
+  receive(q, issue)
+  const first = launch(q)
+  const head = first.targets[0].head
+  q.bind({ ...binding, head }, start)
+  assert.equal(q.pull(43).topic, 11)
+  assert.equal(action(q, "finish", first.cursor).state, "finished")
+  assert.equal(q.pull(43).topic, 43)
+  discuss(q, 204)
+  const second = launch(q, start + 5000, "cse_new1")
+  assert.equal(second.targets[0].head, "claude/issue-11-204")
+  q.bind({ ...binding, pr: 45, head: second.targets[0].head }, start + 5100)
+  assert.equal(receive(q, comment, start + 5200), "accepted")
+  assert.equal(receive(q, { ...comment, number: 45, id: 635 }, start + 5200), "steering")
+  const separate = launch(q, start + 9500, "cse_pr43")
+  assert.deepEqual(separate.targets, [{ number: 43, head, trigger: 630, proposal: 0 }])
+  q.bind({ ...binding, head, changed: start + 10000, closed: true }, start + 10000)
+  assert.equal(q.branch(11).phase, "active")
+  assert.equal(action(q, "read", separate.cursor, start + 10100, "cse_pr43").state, "revoked")
+  q.bind({ issue: 11, changed: start + 11000, closed: true }, start + 11000)
+  assert.equal(q.pull(45).topic, 45)
+  assert.equal(q.branch(45).phase, "queued")
+  assert.equal(q.pending(45).id, 635)
+})
+
+test("closing a newly created PR removes its publication target while the issue remains live", t => {
+  const q = fixture(t)
+  receive(q, issue)
+  const first = launch(q)
+  const head = first.targets[0].head
+  q.bind({ ...binding, head }, start)
+  q.bind({ ...binding, head, changed: start + 1, closed: true }, start + 1)
+  assert.deepEqual(action(q, "check", first.cursor, start + 2).targets, [])
+  assert.equal(discuss(q, 220), "steering")
+  assert.equal(action(q, "read", first.cursor, start + 400).targets[0].head, "claude/issue-11-220")
+})
+
+test("a legacy binding survives migration without tying the PR lifecycle to the issue", t => {
+  const old = fixture(t)
+  old.exec("ALTER TABLE events DROP COLUMN consent")
+  old.exec("INSERT INTO branches(issue, pr) VALUES(11,43)")
+  const q = new Branches(old.sql)
+  assert.equal(q.pull(43).head, "claude/issue-11")
+  assert.equal(receive(q, comment), "accepted")
+  assert.equal(launch(q, start + 5000).targets[0].head, "claude/issue-11")
+  q.bind({ ...binding, closed: true, changed: start + 6000 }, start + 6000)
+  assert.equal(discuss(q, 7100), "accepted")
 })

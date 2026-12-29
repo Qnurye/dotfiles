@@ -130,13 +130,13 @@ def active_branches(repo):
     branches = []
     for pull in pulls:
         head = pull["head"]
-        match = re.fullmatch(r"claude/issue-([1-9]\d*)", head["ref"])
+        match = re.fullmatch(r"claude/issue-([1-9]\d*)(?:-[1-9]\d*)?", head["ref"])
         if (
             match
             and (head.get("repo") or {}).get("id") == repo["id"]
             and pull["user"]["id"] == repo["owner"]["id"]
         ):
-            branches.append([pull["number"], int(match[1])])
+            branches.append([pull["number"], int(match[1]), head["ref"]])
     return json.dumps(branches, separators=(",", ":"))
 
 

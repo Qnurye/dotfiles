@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -65,7 +66,80 @@ def context(output, kind, message):
     return output
 
 
-def instructions(refs, more):
+def publication_targets(result):
+    targets = result.get("targets")
+    if not isinstance(targets, list):
+        raise InboxUnavailable("Missing publication targets")
+    for item in targets:
+        if not isinstance(item, dict) or not isinstance(item.get("head"), str):
+            raise InboxUnavailable("Invalid target")
+        if any(
+            type(item.get(k)) is not int or item[k] < 1 for k in ("number", "trigger")
+        ):
+            raise InboxUnavailable("Invalid target ID")
+        if type(item.get("proposal")) is not int or item["proposal"] < 0:
+            raise InboxUnavailable("Invalid proposal")
+        if not re.fullmatch(r"claude/issue-[1-9]\d*(?:-[1-9]\d*)?", item["head"]):
+            raise InboxUnavailable("Invalid branch")
+    return [
+        {k: item[k] for k in ("number", "trigger", "proposal", "head")}
+        for item in targets
+    ]
+
+
+def publication_guard(command, targets):
+    if not PUBLISH.search(command):
+        return {}
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return deny("Use one plain GitHub or Git command at a time.")
+    if args[:2] == ["gh", "api"] and len(args) > 2:
+        endpoint = args[2].lstrip("/").split("?")[0].rstrip("/")
+        if re.fullmatch(r"repos/[\w.-]+/[\w.-]+/pulls", endpoint):
+            if args[3:5] == ["-X", "GET"] and not re.search(r"[\n;&|]", command):
+                return {}
+            heads = [arg[5:] for arg in args[3:] if arg.startswith("head=")]
+            allowed = {
+                t["head"]
+                for t in targets
+                if t["head"] == f"claude/issue-{t['number']}-{t['trigger']}"
+            }
+            if (
+                args[3:5] == ["-X", "POST"]
+                and len(heads) == 1
+                and heads[0] in allowed
+                and not any(a.startswith("--input") for a in args)
+                and not re.search(r"[\n;&|]", command)
+            ):
+                return {}
+            return deny(
+                "Create a PR only for an authorized new task. Use gh api repos/OWNER/REPO/pulls -X POST -f head=BRANCH with the exact eligible head and a body file."
+            )
+        if re.fullmatch(
+            r"repos/[\w.-]+/[\w.-]+/(?:issues|pulls)/\d+/comments(?:/\d+/replies)?",
+            endpoint,
+        ) and not re.search(r"[\n;&|]", command):
+            return {}
+    if re.search(
+        r"\bgh\s+pr\s+create\b|\bgh\s+api\b[^\n]*?/pulls(?:\s|['\x22])", command
+    ):
+        return deny(
+            "Use a single gh api request with the literal pulls endpoint and an eligible head."
+        )
+    if re.search(r"\bgit\b[^\n;|&]*\bpush\b", command):
+        if any(
+            command.strip() == "git push origin HEAD:refs/heads/" + t["head"]
+            for t in targets
+        ):
+            return {}
+        return deny(
+            "Only git push origin HEAD:refs/heads/BRANCH to an exact eligible head is permitted. Without a target, reply in the discussion only."
+        )
+    return {}
+
+
+def instructions(refs, more, targets):
     clean = []
     for ref in refs:
         if not isinstance(ref, dict) or ref.get("kind") not in {
@@ -88,7 +162,14 @@ def instructions(refs, more):
         message += (
             "More references are waiting. Do not publish until the inbox is clear. "
         )
-    return message + json.dumps(clean, separators=(",", ":"))
+    return (
+        message
+        + json.dumps(clean, separators=(",", ":"))
+        + "\nEligible branches by thread, subject to owner intent. A branch alone gives no approval. "
+        "No target means discussion only. For a short assent require a positive proposal ID and re-read that exact offer. "
+        "Zero requires a direct request for code. Use only the latest targets: "
+        + json.dumps(targets, separators=(",", ":"))
+    )
 
 
 def handle(event, output, path, url):
@@ -174,9 +255,12 @@ def handle(event, output, path, url):
                 if refs
                 else output
             )
-        message = instructions(refs, result.get("more")) if refs else ""
+        targets = publication_targets(result)
+        message = instructions(refs, result.get("more"), targets) if refs else ""
         if kind == "PreToolUse":
             if not refs:
+                if tool == "Bash":
+                    return publication_guard(command, targets) or output
                 return output
             state["read_at"] = 0
             save(path, state)

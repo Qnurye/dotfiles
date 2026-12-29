@@ -1,6 +1,8 @@
 import { Branches } from "./inbox.mjs"
 
 const retention = 7 * 24 * 60 * 60 * 1000
+const botHead = /^claude\/issue-([1-9]\d*)(?:-[1-9]\d*)?$/
+const assent = /^(?:@[\w-]+\s*[,，:]?\s*)?(?:lgtm|looks\s+good(?:\s+to\s+me)?|ok(?:ay)?|yes|approved?|好的?|同意|确认|可以|没问题|行|赞|👍[🏻-🏿]?|:\+1:)[\s!.。！,，~～]*$/iu
 const maxBody = 1024 * 1024
 const encoder = new TextEncoder()
 const excluded = /^\s*(?:\[claude\]|\[kb\]|note[:：])/i
@@ -37,12 +39,12 @@ export function eventReference(event, payload, env, now = Date.now()) {
   if (event === "issues" && payload.action === "opened" && issue && !issue.pull_request) {
     kind = "issue"
     target = origin = issue
-  } else if (event === "issue_comment" && payload.action === "created" && issue?.pull_request) {
+  } else if (event === "issue_comment" && payload.action === "created" && issue) {
     kind = "comment"
     target = issue
     origin = payload.comment
   } else if (event === "pull_request_review_comment" && payload.action === "created" &&
-      pr?.head?.repo?.id === payload.repository.id && /^claude\/issue-[1-9]\d*$/.test(pr.head.ref)) {
+      pr?.head?.repo?.id === payload.repository.id && botHead.test(pr.head.ref)) {
     kind = "review_comment"
     target = pr
     origin = payload.comment
@@ -55,6 +57,19 @@ export function eventReference(event, payload, env, now = Date.now()) {
   const date = Date.parse(origin.created_at)
   if (!Number.isFinite(date) || date < now - retention || date > now + 300_000) return
   return { kind, number: target.number, id: origin.id }
+}
+
+export function proposalEvent(event, payload, env) {
+  const { issue, comment } = payload
+  if (event !== "issue_comment" || !["created", "edited", "deleted"].includes(payload.action) ||
+      !inScope(payload.repository, env) || !belongsToOwner(issue?.user, env) ||
+      !validId(issue.number) || !validId(comment?.id) || !belongsToOwner(comment.user, env) ||
+      comment.performed_via_github_app?.slug !== "claude") return
+  const created = Date.parse(comment.created_at)
+  if (!Number.isFinite(created)) return
+  const offer = payload.action === "created" && /^\s*\[Claude\]/i.test(comment.body) &&
+    /^<!-- propose-implementation -->\s*$/m.test(comment.body)
+  return { number: issue.number, id: comment.id, created, offer }
 }
 
 export function branchBinding(event, payload, env) {
@@ -70,11 +85,11 @@ export function branchBinding(event, payload, env) {
   if (event === "pull_request" && !["opened", "closed", "reopened", "synchronize"].includes(payload.action)) return
   const pr = payload.pull_request
   if (pr?.head?.repo?.id !== payload.repository.id || !validId(pr.number) || !belongsToOwner(pr.user, env)) return
-  const match = /^claude\/issue-([1-9]\d*)$/.exec(pr.head.ref)
+  const match = botHead.exec(pr.head.ref)
   const issue = Number(match?.[1])
   const changed = Date.parse(pr.updated_at)
   if (!validId(issue) || !Number.isFinite(changed)) return
-  return { issue, pr: pr.number, changed, closed: pr.state === "closed" }
+  return { issue, pr: pr.number, head: pr.head.ref, changed, closed: pr.state === "closed", reopen: payload.action === "reopened" }
 }
 
 function inbox(env, action, data) {
@@ -150,7 +165,8 @@ export default {
     const ref = eventReference(event, payload, env)
     if (env.BRANCHES && env.INBOX_TOKEN) {
       const binding = branchBinding(event, payload, env)
-      if (!ref && !binding) return reply(200, "ignored")
+      const proposal = proposalEvent(event, payload, env)
+      if (!ref && !binding && !proposal) return reply(200, "ignored")
       if (!fireEndpoint.test(env.FIRE_URL) || !env.FIRE_TOKEN) return reply(503, "unconfigured")
       const created = Date.parse((payload.comment ?? payload.issue)?.created_at)
       if (ref && created < Number(env.INBOX_SINCE)) {
@@ -159,7 +175,9 @@ export default {
         const prior = await old.fetch("https://delivery.internal/legacy")
         if (prior.status === 200) return prior
       }
-      return inbox(env, "github", { ref, binding, created })
+      const discussion = ref?.kind === "comment" && !payload.issue.pull_request
+      const confirmation = ref && ref.kind !== "issue" && assent.test(payload.comment.body.trim())
+      return inbox(env, "github", { ref, binding, proposal, discussion, confirmation, created })
     }
     if (!ref) return reply(200, "ignored")
     if (!fireEndpoint.test(env.FIRE_URL) || !env.FIRE_TOKEN) return reply(503, "unconfigured")
@@ -269,9 +287,9 @@ export class RepositoryInbox {
     this.env = env
     this.launches = new Set()
     this.queue = new Branches(ctx.storage.sql)
-    for (const [pr, issue] of JSON.parse(env.OPEN_PULLS || "[]")) {
-      if (validId(issue) && validId(pr) && !this.queue.branch(issue)) {
-        this.queue.bind({ issue, pr, changed: 0, closed: false }, Date.now())
+    for (const [pr, issue, head] of JSON.parse(env.OPEN_PULLS || "[]")) {
+      if (validId(issue) && validId(pr) && !this.queue.pull(pr)) {
+        this.queue.bind({ issue, pr, head, changed: 0, closed: false }, Date.now())
       }
     }
   }

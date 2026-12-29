@@ -16,8 +16,16 @@ COMMENT = {"kind": "comment", "number": 7, "id": 930}
 REVIEW = {"kind": "review_comment", "number": 7, "id": 940}
 
 
+TARGET = {"number": 5, "trigger": 902, "proposal": 0, "head": "claude/issue-5-902"}
+
+
 def active(cursor, *refs):
-    return {"state": "active", "cursor": cursor, "refs": list(refs)}
+    return {
+        "state": "active",
+        "cursor": cursor,
+        "refs": list(refs),
+        "targets": [TARGET],
+    }
 
 
 class InboxTest(unittest.TestCase):
@@ -38,7 +46,7 @@ class InboxTest(unittest.TestCase):
             {"hook_event_name": event, **kwargs}, output or {}, self.path, URL
         )
 
-    def pre(self, cmd="git push origin HEAD", **kwargs):
+    def pre(self, cmd="git push origin HEAD:refs/heads/claude/issue-5-902", **kwargs):
         return self.hook(
             "PreToolUse", tool_name="Bash", tool_input={"command": cmd}, **kwargs
         )
@@ -72,6 +80,51 @@ class InboxTest(unittest.TestCase):
         self.send.return_value = active(2)
         self.assertEqual(self.pre(), {})
         self.send.assert_called_with(URL, SESSION, "check", 2)
+
+    def test_push_and_create_require_current_eligible_branch(self):
+        first = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("claude/issue-5-902", first)
+        self.send.return_value = active(1)
+        create = "gh api repos/a/b/pulls -X POST -f head=claude/issue-5-902 -f base=main -f title='Small test' -F body=@/tmp/pr -F draft=true"
+        self.assertEqual(self.pre(create), {})
+        self.assertEqual(self.pre(), {})
+        for cmd in (
+            "git push origin main",
+            "git push -f origin HEAD:refs/heads/claude/issue-5-902",
+            "git push origin HEAD:refs/heads/claude/issue-5-903",
+            "gh pr create",
+            create.replace("-902", "-999"),
+            create + " -f head=main",
+            create + " && git push",
+            "gh api repos/a/b/pulls -X POST --input /tmp/data",
+        ):
+            self.assertEqual(
+                self.pre(cmd)["hookSpecificOutput"]["permissionDecision"], "deny", cmd
+            )
+        self.send.return_value = {**active(1), "targets": [{**TARGET, "number": 7}]}
+        self.assertEqual(self.pre(), {})
+        self.assertIn("hookSpecificOutput", self.pre(create))
+        self.send.return_value = {**active(1), "targets": []}
+        self.assertIn("hookSpecificOutput", self.pre(create))
+        self.assertIn("hookSpecificOutput", self.pre())
+        self.assertEqual(
+            self.pre("gh api repos/a/b/issues/5/comments -X POST -F body=@/tmp/reply"),
+            {},
+        )
+        self.assertEqual(self.pre("gh api 'repos/a/b/pulls?state=all'"), {})
+
+    def test_malformed_targets_fail_closed(self):
+        self.hook("SessionStart")
+        for invalid in (
+            None,
+            [None],
+            [{**TARGET, "head": "main"}],
+            [{**TARGET, "proposal": True}],
+            [{**TARGET, "trigger": 0}],
+        ):
+            self.send.return_value = {**active(1), "targets": invalid}
+            with self.assertRaises(inbox.InboxUnavailable):
+                self.pre()
 
     def test_stop_checks_last_arrival_without_overriding_quality_failure(self):
         self.hook("SessionStart")

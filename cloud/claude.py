@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 RAW = "https://raw.githubusercontent.com/Qnurye/dotfiles"
-INBOX_DIGEST = "dc4898418bb223032196a6d1a4d3f61e7a1a755a0a26aa719e0410c8eabba705"
+INBOX_DIGEST = "747a86a5e9aef882b47cbfa1b8b9b47252a9b9dfcf2b5d2ee3584fcf492e8344"
 HOOKS = {
     "ban-middot": "cdde2e3e7acd37c4538906da93d77614cfef450a67269bbd9744bc3e923e24f8",
     "clean-comments": "8077dceedc789241eb82a6b89d3182a035e185d01e6b9baddd91284f13c824e9",

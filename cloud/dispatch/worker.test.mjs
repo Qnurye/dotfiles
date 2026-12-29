@@ -49,9 +49,9 @@ test("ignore non-owner, out-of-scope, stale, invalid, app and knowledge events",
   ]) assert.equal(eventReference("issues", data, config), undefined)
 })
 
-test("plain issue replies, bot loops, PRs from forks and other branches do not dispatch", () => {
+test("bot loops, PRs from forks and other branches do not dispatch", () => {
   for (const data of [
-    { ...message, issue }, { ...message, action: "deleted" }, { ...message, issue: { ...pr, state: "closed" } },
+    { ...message, action: "deleted" }, { ...message, issue: { ...pr, state: "closed" } },
     ...[
       { body: "   [Claude] done" }, { body: "[KB] policy" }, { body: "NOTE：no dispatch" }, { body: " " },
       { performed_via_github_app: { slug: "claude" } }, { user: { ...user, type: "Bot" } }
@@ -61,6 +61,35 @@ test("plain issue replies, bot loops, PRs from forks and other branches do not d
     const payload = { ...review, pull_request: { ...review.pull_request, head } }
     assert.equal(eventReference("pull_request_review_comment", payload, config), undefined)
   }
+})
+
+test("issue replies and short confirmations are routed without copying the text", async () => {
+  const seen = []
+  const env = { ...config, INBOX_TOKEN: "sample", BRANCHES: {
+    idFromName: name => name, get: () => ({ fetch: (_, init) => seen.push(JSON.parse(init.body)) })
+  } }
+  const send = (body, fields = {}, action = "created") => worker.fetch(signed("issue_comment", {
+    ...message, issue, action, comment: { ...comment, body, ...fields }
+  }), env)
+  for (const body of ["lgtm！", "@bot looks good to me", "👍", "👍🏽", "确认", "ok!"]) {
+    await send(body)
+    assert.equal(seen.at(-1).confirmation, true)
+    assert.equal(seen.at(-1).discussion, true)
+    assert.equal(JSON.stringify(seen.at(-1)).includes(body), false)
+  }
+  await send("lgtm, but wait")
+  assert.equal(seen.at(-1).confirmation, false)
+  const marker = "[Claude] plan\n<!-- propose-implementation -->\n\n---\nAttribution"
+  const app = { performed_via_github_app: { slug: "claude" } }
+  await send(marker, app)
+  assert.equal(seen.at(-1).proposal.offer, true)
+  assert.equal(seen.at(-1).ref, undefined)
+  await send(marker, app, "edited")
+  assert.equal(seen.at(-1).proposal.offer, false)
+  const count = seen.length
+  await send(marker, {})
+  await send(marker, { performed_via_github_app: { slug: "other" } })
+  assert.equal(seen.length, count)
 })
 
 test("authenticate the exact raw bytes and restrict repository before acknowledging ping", async () => {
