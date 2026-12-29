@@ -87,7 +87,7 @@ def publication_targets(result):
     ]
 
 
-def publication_guard(command, targets):
+def publication_guard(command, targets, legacy=None):
     if not PUBLISH.search(command):
         return {}
     try:
@@ -105,6 +105,8 @@ def publication_guard(command, targets):
                 for t in targets
                 if t["head"] == f"claude/issue-{t['number']}-{t['trigger']}"
             }
+            if legacy:
+                allowed.add(f"claude/issue-{legacy}")
             if (
                 args[3:5] == ["-X", "POST"]
                 and len(heads) == 1
@@ -128,6 +130,13 @@ def publication_guard(command, targets):
             "Use a single gh api request with the literal pulls endpoint and an eligible head."
         )
     if re.search(r"\bgit\b[^\n;|&]*\bpush\b", command):
+        if legacy is not None:
+            suffix = str(legacy) if legacy else r"[1-9]\d*"
+            if re.fullmatch(
+                r"git push origin HEAD:refs/heads/claude/issue-" + suffix,
+                command.strip(),
+            ):
+                return {}
         if any(
             command.strip() == "git push origin HEAD:refs/heads/" + t["head"]
             for t in targets
@@ -139,7 +148,7 @@ def publication_guard(command, targets):
     return {}
 
 
-def instructions(refs, more, targets):
+def instructions(refs, more, targets, legacy=None):
     clean = []
     for ref in refs:
         if not isinstance(ref, dict) or ref.get("kind") not in {
@@ -161,6 +170,22 @@ def instructions(refs, more, targets):
     if more:
         message += (
             "More references are waiting. Do not publish until the inbox is clear. "
+        )
+    if legacy is not None:
+        head = (
+            f"claude/issue-{legacy}"
+            if legacy
+            else "the verified existing PR head claude/issue-N"
+        )
+        return (
+            message
+            + json.dumps(clean, separators=(",", ":"))
+            + (
+                "\nLegacy dispatch. The sole eligible branch is "
+                + head
+                + ". Require a direct owner request for code. Short approvals do not authorize changes. "
+                "Issue replies are not dispatched yet. Never claim otherwise."
+            )
         )
     return (
         message
@@ -255,12 +280,26 @@ def handle(event, output, path, url):
                 if refs
                 else output
             )
-        targets = publication_targets(result)
-        message = instructions(refs, result.get("more"), targets) if refs else ""
+        legacy = None
+        if "targets" not in result:
+            legacy = state.get("legacy")
+            if not state and action == "attach" and refs:
+                legacy = next(
+                    (
+                        ref.get("number")
+                        for ref in refs
+                        if isinstance(ref, dict) and ref.get("kind") == "issue"
+                    ),
+                    0,
+                )
+        targets = publication_targets(result) if legacy is None else []
+        message = (
+            instructions(refs, result.get("more"), targets, legacy) if refs else ""
+        )
         if kind == "PreToolUse":
             if not refs:
                 if tool == "Bash":
-                    return publication_guard(command, targets) or output
+                    return publication_guard(command, targets, legacy) or output
                 return output
             state["read_at"] = 0
             save(path, state)
@@ -278,6 +317,7 @@ def handle(event, output, path, url):
                 "state": "active",
                 "session": session,
                 "seen": cursor,
+                "legacy": legacy,
                 "read_at": time.time(),
             },
         )

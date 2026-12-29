@@ -113,6 +113,47 @@ class InboxTest(unittest.TestCase):
         )
         self.assertEqual(self.pre("gh api 'repos/a/b/pulls?state=all'"), {})
 
+    def test_legacy_issue_is_limited_to_its_original_branch(self):
+        response = active(1, ISSUE)
+        del response["targets"]
+        self.send.return_value = response
+        first = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Legacy dispatch", first)
+        response["refs"] = []
+        push = "git push origin HEAD:refs/heads/claude/issue-5"
+        create = "gh api repos/a/b/pulls -X POST -f head=claude/issue-5 -f base=main"
+        self.assertEqual(self.pre(push), {})
+        self.assertEqual(self.pre(create), {})
+        self.assertIn("hookSpecificOutput", self.pre(push + "3"))
+        self.assertIn(
+            "hookSpecificOutput", self.pre(create.replace("issue-5", "issue-6"))
+        )
+        response["targets"] = []
+        self.assertIn("hookSpecificOutput", self.pre(push))
+
+    def test_legacy_pr_cannot_open_a_second_pull(self):
+        response = active(1, COMMENT)
+        del response["targets"]
+        self.send.return_value = response
+        self.hook("SessionStart")
+        response["refs"] = []
+        self.assertEqual(self.pre("git push origin HEAD:refs/heads/claude/issue-5"), {})
+        self.assertIn(
+            "hookSpecificOutput", self.pre("git push origin HEAD:refs/heads/main")
+        )
+        self.assertIn(
+            "hookSpecificOutput",
+            self.pre("gh api repos/a/b/pulls -X POST -f head=claude/issue-5"),
+        )
+
+    def test_modern_sessions_cannot_downgrade(self):
+        self.hook("SessionStart")
+        response = active(1)
+        del response["targets"]
+        self.send.return_value = response
+        with self.assertRaises(inbox.InboxUnavailable):
+            self.pre()
+
     def test_malformed_targets_fail_closed(self):
         self.hook("SessionStart")
         for invalid in (
