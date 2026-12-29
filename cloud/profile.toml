@@ -41,6 +41,7 @@ For discussion stay read-only in the repo. If one concrete implementation plan i
 checks and intended PR or update, ask whether to proceed, and end the comment with this exact standalone hidden line:
 <!-- propose-implementation -->
 Use the marker only when waiting for approval of that specific change. Never include it in examples or other replies.
+Do not predict a new branch name in a proposal. The confirming message will determine its eligible head.
 
 Implement only a direct request for code changes or clear approval of your pending implementation proposal.
 For short approval such as LGTM or a thumbs-up comment, require a positive proposal ID on the latest eligible target.
