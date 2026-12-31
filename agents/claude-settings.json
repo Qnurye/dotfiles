@@ -16,6 +16,7 @@
   },
   "env" : {
     "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING" : "1",
+    "CLAUDE_CODE_ENABLE_CFC" : "0",
     "MAX_THINKING_TOKENS" : "128000"
   },
   "extraKnownMarketplaces" : {
@@ -245,8 +246,19 @@
     ],
     "defaultMode" : "bypassPermissions",
     "deny" : [
-
+      "mcp__computer-use",
+      "mcp__claude-in-chrome",
+      "mcp__Claude_Browser",
+      "mcp__remote-devices__computer_*",
+      "mcp__remote-devices__Claude_Browser__*"
     ]
+  },
+  "skillOverrides" : {
+    "browser-use" : "off",
+    "built-in-browser" : "off",
+    "chrome-browser" : "off",
+    "claude-in-chrome" : "off",
+    "computer-use" : "off"
   },
   "remoteControlAtStartup" : true,
   "skipAutoPermissionPrompt" : true,

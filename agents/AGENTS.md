@@ -1,3 +1,6 @@
+* Use Ego Lite exclusively for browser interaction, including local previews, sign-in, screenshots and web QA. Load the `ego-browser` skill and run `ego-browser skill` first, including after context compaction.
+    * Use `ego-browser nodejs` or the `ego-browser` MCP server. If neither works, report the blocker. Never switch to a built-in browser, extension, Playwright or another browser driver.
+    * Native desktop control is disabled. Do not use Computer Use tools, skills, MCP servers, remote devices or GUI scripting to control the desktop.
 * Preferred CLI Tools
     * Search file contents — `rg -n --glob '*.py' 'def main' .`
     * Find files by name or extension — `fd --type f --extension toml`

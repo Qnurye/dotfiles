@@ -318,6 +318,39 @@ class SetupTests(unittest.TestCase):
         shutil.copytree(HERE.parents[1] / "agents/policies", self.repo / "agents/policies")
         self.setup = setup_agents.Setup(self.repo, self.home)
 
+    def test_browser_defaults_preserve_other_tools_and_disabled_skills(self):
+        claude = self.home / ".claude.json"
+        grok = self.home / ".grok/config.toml"
+        codex = self.home / ".codex/config.toml"
+        codex.parent.mkdir()
+        codex.write_text(
+            '[mcp_servers.node_repl]\ncommand = "node"\nenv_vars = ["BROWSER_USE_PIPE", "OTHER"]\n'
+            '[mcp_servers.node_repl.env]\nBROWSER_USE_AVAILABLE_BACKENDS = "chrome"\n'
+            'SKY_CUA_SERVICE_PATH = "desktop"\nSKY_ENABLE_AUDIO = "1"\n'
+            """NODE_REPL_TRUSTED_SERVICES = '{"browser":"path","sky":"other"}'\n"""
+            '[plugins."pdf@openai-primary-runtime"]\nenabled = true\n'
+            '[mcp_servers.ego-browser]\ncommand = "ego-browser-mcp"\n')
+        grok.parent.mkdir()
+        grok.write_text('[ui]\nyolo = true\n[skills]\ndisabled = ["old"]\n')
+        claude.write_text('{"claudeInChromeDefaultEnabled":true,"mcpServers":{"other":{}}}')
+        with patch.object(sys, "path", [str(HERE.parents[1] / "tools/agent-config"), *sys.path]):
+            self.setup.configure_browser()
+            self.setup.configure_browser()
+        self.assertEqual(json.loads(claude.read_text()), {
+            "claudeInChromeDefaultEnabled": False, "mcpServers": {"other": {}}})
+        config = tomllib.loads(codex.read_text())
+        self.assertTrue(config["plugins"]["pdf@openai-primary-runtime"]["enabled"])
+        for name in ("chrome", "browser", "computer-use", "unified-computer-use"):
+            self.assertFalse(config["plugins"][name + "@openai-bundled"]["enabled"])
+        servers = config["mcp_servers"]
+        self.assertEqual(servers["ego-browser"]["command"], "ego-browser-mcp")
+        self.assertEqual(servers["node_repl"], {"command": "node", "env_vars": ["OTHER"], "env": {
+            "SKY_ENABLE_AUDIO": "1", "NODE_REPL_TRUSTED_SERVICES": '{"sky": "other"}'}})
+        data = tomllib.loads(grok.read_text())
+        self.assertTrue(data["ui"]["yolo"])
+        self.assertCountEqual(data["skills"]["disabled"], [
+            "old", "computer-use", "built-in-browser", "chrome-browser", "claude-in-chrome", "browser-use"])
+
     def test_legacy_roots_detach_without_losing_runtime_skills(self):
         for relative in [".claude/skills", ".codex/skills", ".agents/skills", ".gemini/skills"]:
             root = self.home / relative
@@ -526,12 +559,14 @@ class SetupTests(unittest.TestCase):
         cached.mkdir(parents=True)
         path = root / "config.toml"
         path.write_text('model = "test"\n[plugins."computer-use@openai-bundled"]\nenabled = true\n'
+                        '[plugins."unified-computer-use@openai-bundled"]\nenabled = true\n'
                         '[plugins."browser@openai-bundled"]\nenabled = true # local preference\n'
                         '[mcp_servers.example]\nenabled = true\n')
         self.setup.configure_codex_plugins()
         content = path.read_text()
         data = tomllib.loads(content)
-        self.assertTrue(data["plugins"]["computer-use@openai-bundled"]["enabled"])
+        self.assertFalse(data["plugins"]["computer-use@openai-bundled"]["enabled"])
+        self.assertFalse(data["plugins"]["unified-computer-use@openai-bundled"]["enabled"])
         self.assertFalse(data["plugins"]["browser@openai-bundled"]["enabled"])
         self.assertFalse(data["plugins"]["unwanted@third-party"]["enabled"])
         self.assertTrue(data["mcp_servers"]["example"]["enabled"])

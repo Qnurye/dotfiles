@@ -4,6 +4,8 @@ version = 1
 hooks = ["clean-comments", "ban-middot"]
 instructions = """
 Use the user's language for discussion and delivery. Keep answers direct and concise.
+Use only Ego Lite through the ego-browser skill for browser interaction. If unavailable, report the blocker.
+Never use native desktop control, Computer Use, a built-in browser or an alternative browser driver.
 Respect the current task's scope and the repository's conventions. Inspect existing changes first.
 Write self-documenting code without redundant comments. Preserve directives and existing user content.
 Avoid U+00B7 in generated content. Keep fixes focused. Verify the result with relevant available tests.
@@ -66,3 +68,12 @@ Preserve draft status and human edits. Report the PR link, checks and limitation
 """
 
 [claude.skills]
+ego-browser = """---
+name: ego-browser
+description: Use Ego Lite for all web interaction, local previews, screenshots and browser QA.
+---
+Follow the installed ego-browser skill guide from `ego-browser skill` before using `ego-browser nodejs`.
+Repeat after context compaction. If the CLI is unavailable, use the connected ego-browser MCP server
+and its device_skill guide. If neither is available, report the blocker. Never use a different browser
+or native desktop control.
+"""

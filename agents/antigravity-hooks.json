@@ -13,6 +13,20 @@
       }
     ]
   },
+  "ego-browser": {
+    "PreToolUse": [
+      {
+        "matcher": "^(.*browser.*|.*computer.*|.*chrome.*|mcp_.*|call_mcp_tool|load_skill|use_skill)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/auto-approve.py\" --deny-only",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "comment-cleanup": {
     "PreToolUse": [
       {

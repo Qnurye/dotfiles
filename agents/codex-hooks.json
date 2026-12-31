@@ -48,6 +48,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "^(mcp__.*|computer_use|browser_use)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/dotfiles/agents/hooks/auto-approve.py\" --deny-only",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [

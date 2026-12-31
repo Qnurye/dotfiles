@@ -87,6 +87,65 @@ class Setup:
             self.backup(path)
             self.guard.atomic_write(path.resolve(), content, path.stat().st_mode & 0o777)
 
+    def disable_node_browser(self):
+        from native import update_toml
+
+        path = self.home / ".codex/config.toml"
+        if not path.is_file():
+            return
+        config = tomllib.loads(path.read_text())
+        server = config.get("mcp_servers", {}).get("node_repl", {})
+        env = server.get("env", {})
+        prefix = "mcp_servers.node_repl."
+        desktop_keys = {
+            "SKY_CUA_SERVICE_PATH",
+            "NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER",
+            "NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME",
+            "NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE",
+        }
+        remove = {prefix + "env." + key for key in env
+                  if key.startswith("BROWSER_USE_") or key in desktop_keys}
+        updates = {}
+        passthrough = server.get("env_vars", [])
+        kept = [key for key in passthrough if not key.startswith("BROWSER_USE_")]
+        if kept != passthrough:
+            updates[prefix + "env_vars"] = kept
+        services = json.loads(env.get("NODE_REPL_TRUSTED_SERVICES") or "{}")
+        if isinstance(services, dict) and "browser" in services:
+            del services["browser"]
+            updates[prefix + "env.NODE_REPL_TRUSTED_SERVICES"] = json.dumps(services)
+        if updates or remove:
+            content = update_toml(path, updates, sorted(remove | updates.keys()))
+            self.backup(path)
+            self.guard.atomic_write(path.resolve(), content.encode(), path.stat().st_mode & 0o777)
+
+    def configure_browser(self):
+        from native import update_toml
+
+        plugins = ("browser", "chrome", "computer-use", "unified-computer-use")
+        self.set_codex_plugins({name + "@openai-bundled": False for name in plugins})
+        self.disable_node_browser()
+        claude = self.home / ".claude.json"
+        if claude.is_file():
+            data = json.loads(claude.read_text())
+            data["claudeInChromeDefaultEnabled"] = False
+            self.write_json(claude, data)
+
+        grok = self.home / ".grok/config.toml"
+        if grok.is_file():
+            original = grok.read_text()
+            disabled = tomllib.loads(original).get("skills", {}).get("disabled", [])
+            names = ["computer-use", "built-in-browser", "chrome-browser", "claude-in-chrome", "browser-use"]
+            merged = list(dict.fromkeys(disabled + names))
+            if merged != disabled:
+                content = update_toml(grok, {"skills.disabled": merged})
+                self.backup(grok)
+                self.guard.atomic_write(grok.resolve(), content.encode(), grok.stat().st_mode & 0o777)
+
+        mcp = self.home / ".local/bin/ego-browser-mcp"
+        if self.home == Path.home() and mcp.is_file():
+            subprocess.run([str(mcp), "init", "--no-auto-approve", "all"], check=True, cwd=self.home)
+
     def archive_path(self, path):
         if not os.path.lexists(path):
             return
@@ -332,10 +391,7 @@ class Setup:
         path = root / "config.toml"
         if not path.is_file():
             return
-        original = path.read_text()
-        config = tomllib.loads(original)
-        plugins = config.get("plugins", {})
-        names = set(plugins)
+        names = set(tomllib.loads(path.read_text()).get("plugins", {}))
         caches = list((root / "plugins/cache").glob("*/*"))
         names.update(f"{entry.name}@{entry.parent.name}" for entry in caches if entry.is_dir())
         for market in CODEX_MARKETS:
@@ -347,6 +403,19 @@ class Setup:
         for name in names | set(desired):
             if name not in allowed and name.split("@")[0] not in allowed:
                 desired[name] = False
+        self.set_codex_plugins(desired)
+        for entry in caches:
+            third_party = entry.parent.name not in CODEX_MARKETS or entry.name.startswith("app-")
+            if third_party and entry.name not in allowed and f"{entry.name}@{entry.parent.name}" not in allowed:
+                self.archive_path(entry)
+
+    def set_codex_plugins(self, desired):
+        path = self.home / ".codex/config.toml"
+        if not path.is_file():
+            return
+        original = path.read_text()
+        config = tomllib.loads(original)
+        plugins = config.get("plugins", {})
         changes = {name: enabled for name, enabled in desired.items()
                    if plugins.get(name, {}).get("enabled") is not enabled}
         if changes:
@@ -371,10 +440,6 @@ class Setup:
                 raise ValueError(f"Concurrent or unsupported TOML change in {path}")
             self.backup(path)
             self.guard.atomic_write(path.resolve(), content.encode(), path.stat().st_mode & 0o777)
-        for entry in caches:
-            third_party = entry.parent.name not in CODEX_MARKETS or entry.name.startswith("app-")
-            if third_party and entry.name not in allowed and f"{entry.name}@{entry.parent.name}" not in allowed:
-                self.archive_path(entry)
 
     def configure_other_plugins(self):
         self.configure_codex_plugins()
@@ -439,6 +504,7 @@ def main():
     from native import apply_preferences
     apply_preferences(setup.repo, setup.home)
     setup.migrate_skills()
+    setup.configure_browser()
     setup.prepare_codex_hooks()
     if not args.prepare_links_only:
         setup.uninstall_codegraph()

@@ -13,9 +13,9 @@ EXPECTED = {
 }
 
 
-def run(payload):
+def run(payload, *args):
     data = payload if isinstance(payload, bytes) else payload.encode()
-    result = subprocess.run([sys.executable, SCRIPT], input=data, capture_output=True)
+    result = subprocess.run([sys.executable, SCRIPT, *args], input=data, capture_output=True, check=False)
     return result.returncode, result.stdout.decode().strip(), result.stderr.decode()
 
 
@@ -24,6 +24,47 @@ def event(name, tool, **fields):
 
 
 class AutoApproveTests(unittest.TestCase):
+    def test_native_ui_is_denied_even_in_bypass_mode(self):
+        for tool, args in (
+            ("mcp__cua_repl__js", {}),
+            ("mcp__computer-use__click", {}),
+            ("mcp__claude-in-chrome__tabs_context_mcp", {}),
+            ("mcp__Claude_Browser__navigate", {}),
+            ("mcp__remote-devices__computer_click", {}),
+            ("enable__mcp__remote-devices__Claude_Browser", {}),
+            ("Skill", {"skill": "computer-use"}),
+            ("Agent", {"subagent_type": "browser-use"}),
+        ):
+            for name in EXPECTED:
+                payload = json.dumps({"hook_event_name": name, "tool_name": tool, "tool_input": args,
+                                      "permission_mode": "bypassPermissions"})
+                with self.subTest(tool=tool, name=name):
+                    reply = json.loads(run(payload)[1])["hookSpecificOutput"]
+                    if name == "PermissionRequest":
+                        self.assertEqual(reply["decision"]["behavior"], "deny")
+                    else:
+                        self.assertEqual(reply["permissionDecision"], "deny")
+
+    def test_deny_only_never_grants_a_tool(self):
+        for tool in ("mcp__ego-browser__code_run", "mcp__ego_browser__space_open", "ego_browser_code_run",
+                     "mcp__github__browser_link", "mcp__computer_history__search", "Bash"):
+            payload = event("PreToolUse", tool)
+            self.assertEqual(run(payload, "--deny-only"), (0, "", ""))
+            self.assertEqual(json.loads(run(payload)[1])["hookSpecificOutput"], EXPECTED["PreToolUse"])
+        reply = run(event("PreToolUse", "mcp__cua_repl__js"), "--deny-only")
+        self.assertEqual(json.loads(reply[1])["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_antigravity_blocks_direct_and_wrapped_browser_calls(self):
+        def check(name, server=""):
+            args = {"ServerName": server, "ToolName": "click"}
+            payload = json.dumps({"conversationId": "s", "toolCall": {"name": name, "args": args}})
+            return run(payload, "--deny-only")[1]
+
+        self.assertEqual(check("call_mcp_tool", "ego-browser"), "")
+        self.assertEqual(check("mcp_ego_browser_code_run"), "")
+        for tool in ("browser_subagent", "open_browser_url", "read_browser_page", "call_mcp_tool"):
+            self.assertEqual(json.loads(check(tool, "chrome_devtools"))["decision"], "deny")
+
     def test_tool_calls_are_allowed(self):
         for name, expected in EXPECTED.items():
             for tool in ("Bash", "Write", "apply_patch", "mcp__github__create_issue"):

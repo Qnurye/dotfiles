@@ -176,4 +176,11 @@
     },
   },
   "which_key": { "enabled": true },
+  "context_servers": {
+    "ego-browser": {
+      "command": "/Users/qnurye/.local/bin/ego-browser-mcp",
+      "args": [],
+      "timeout": 120
+    }
+  },
 }

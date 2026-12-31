@@ -110,6 +110,13 @@ for review, and later runs wait until that worktree is gone. Reports land in
 The last root is shared by Antigravity App and CLI. Claude keeps its synced
 skills and Codex keeps its system skills in client-owned directories.
 
+Ego Lite is the only browser for agent interaction. Its installer owns
+`~/.agents/skills/ego-browser`. The other skill directories link to a short
+guide in `agents/skills/ego-browser` that reads the installed release's guide.
+After onboarding, agent setup registers the local MCP server for detected
+clients without adding approval grants. Grok reads the Claude MCP entry.
+If Ego Lite is unavailable, agents report the blocker and leave the desktop alone.
+
 Otty uses each client's native hook schema. Antigravity reads
 `~/.gemini/config/hooks.json`. Grok loads its Otty adapter through Claude
 compatibility. Plugins and plugin-provided agents use the client's native
@@ -173,8 +180,9 @@ minute without the preview.
 `python3 agents/setup.py --plugins-only` applies the plugin policy to the local
 clients. Claude keeps Worktrunk, Vercel, Cloudflare and Obsidian at their
 configured scopes. User settings disable built-ins, subject to organization
-policy. Codex keeps the two Computer Use plugins and disables other OpenAI
-plugins. Grok and Antigravity retain installed exceptions. The running
+policy. Codex disables its browser and both Computer Use plugins. Claude
+and Grok disable the synced browser and desktop skills. Hooks reject native
+desktop and browser tools before automatic approval. The running
 DeepSeek service has its own profile.
 
 `./install.sh agents` also cleans retired integrations, migrates old skill
